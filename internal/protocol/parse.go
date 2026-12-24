@@ -2,7 +2,7 @@ package protocol
 
 import (
 	"fmt"
-	"hushvault/v1/internal/config"
+	"hushring/v1/internal/config"
 	"strings"
 )
 

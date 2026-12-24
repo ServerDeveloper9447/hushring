@@ -5,7 +5,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
-	"hushvault/v1/internal/config"
+	"hushring/v1/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,14 +13,11 @@ import (
 )
 
 func appsDir() (string, error) {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "applications"), nil
-	}
-	base, err := os.UserHomeDir()
+	base, err := config.DataHome()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, ".local", "share", "applications"), nil
+	return filepath.Join(base, "applications"), nil
 }
 
 func desktopFilePath() (string, error) {

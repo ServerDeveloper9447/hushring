@@ -94,11 +94,7 @@ func (m *mockup) buildRoot() widget.Widget {
 	side := m.buildSide()
 	main := m.buildMain()
 
-	body := primitives.HBox(
-		side,
-		newVDiv(m.p.bdr),
-		primitives.Expanded(main),
-	).Background(m.p.bg)
+	body := newRespSplit(side, newVDiv(m.p.bdr), main)
 
 	m.hov = newHovScope(primitives.VBox(
 		hdr,
@@ -111,7 +107,7 @@ func (m *mockup) buildRoot() widget.Widget {
 
 func (m *mockup) buildHdr() widget.Widget {
 	logo := newLogo(24, m.p.acc, m.p.hdrBg)
-	ttl := primitives.Text("HushVault").FontSize(14).Bold().Color(m.p.txt)
+	ttl := primitives.Text("HushRing").FontSize(14).Bold().Color(m.p.txt)
 	pl := newPill("WRITE-ONLY", m.p.acc, m.p.accSoft, m.p.acc.WithAlpha(0.32))
 
 	setBtn := newBtn("Settings", btnNeu, m.p, func(ctx widget.Context) {
@@ -125,7 +121,7 @@ func (m *mockup) buildHdr() widget.Widget {
 	return newRow(
 		logo,
 		ttl,
-		pl,
+		hideBelow(600, pl),
 		hSpc(),
 		setBtn,
 		lckBtn,
@@ -145,17 +141,21 @@ func (m *mockup) buildSide() widget.Widget {
 		newHDiv(m.p.bdr),
 		primitives.VBox(
 			newProjBtn,
-			primitives.Text("~/.local/share/hushvault").FontSize(10).Color(m.p.txtDim).Ellipsis(),
+			primitives.Text("~/.local/share/hushring").FontSize(10).Color(m.p.txtDim).Ellipsis(),
 		).Padding(12).Gap(8),
+	)
+
+	projScroll := scrollview.New(
+		primitives.Box(m.projSlot).PaddingXY(8, 0),
+		scrollview.DirectionOpt(scrollview.Vertical),
+		scrollview.PainterOpt(m.pt.Scrollbar),
 	)
 
 	return primitives.VBox(
 		hdr,
-		primitives.Expanded(
-			primitives.Box(m.projSlot).PaddingXY(8, 0),
-		),
+		primitives.Expanded(projScroll),
 		ftr,
-	).Width(216).Background(m.p.sideBg)
+	).Background(m.p.sideBg)
 }
 
 func (m *mockup) buildMain() widget.Widget {
@@ -189,19 +189,11 @@ func (m *mockup) buildMain() widget.Widget {
 	).Gap(8).PadXY(20, 12).Height(56).Bg(m.p.bg)
 
 	tblHdr := newRow(
-		primitives.Box(
-			primitives.Text("KEY NAME").FontSize(10).Bold().Color(m.p.txtDim),
-		).Width(colKeyW),
-		flex(
-			primitives.Text("REFERENCE").FontSize(10).Bold().Color(m.p.txtDim),
-		),
-		primitives.Box(
-			primitives.Text("UPDATED").FontSize(10).Bold().Color(m.p.txtDim),
-		).Width(colUpdW),
-		primitives.Box(
-			primitives.Text("ACTIONS").FontSize(10).Bold().Color(m.p.txtDim),
-		).Width(colActW),
-	).Gap(colGap).PadXY(colPadX, 0).Height(30).Bg(m.p.surf)
+		primitives.Text("KEY NAME").FontSize(10).Bold().Color(m.p.txtDim).Ellipsis(),
+		primitives.Text("REFERENCE").FontSize(10).Bold().Color(m.p.txtDim).Ellipsis(),
+		primitives.Text("UPDATED").FontSize(10).Bold().Color(m.p.txtDim).Ellipsis(),
+		primitives.Text("ACTIONS").FontSize(10).Bold().Color(m.p.txtDim).Ellipsis(),
+	).Gap(colGap).PadXY(colPadX, 0).Height(30).Bg(m.p.surf).RespCols()
 
 	m.keyView = scrollview.New(
 		m.keySlot,
@@ -217,9 +209,8 @@ func (m *mockup) buildMain() widget.Widget {
 	).Background(m.p.bg).Rounded(6).BorderStyle(1, m.p.bdr)
 
 	note := newRow(
-		newPill("LOCKED VALUES", m.p.txtSec, m.p.surf, m.p.bdr),
-		primitives.Text("Secret values are encrypted and never displayed in the UI.").FontSize(11).Color(m.p.txtDim),
-		hSpc(),
+		hideBelow(580, newPill("LOCKED VALUES", m.p.txtSec, m.p.surf, m.p.bdr)),
+		flex(primitives.Text("Secret values are encrypted and never displayed in the UI.").FontSize(11).Color(m.p.txtDim).Ellipsis()),
 	).Gap(8).Height(26)
 
 	cnt := primitives.VBox(
@@ -240,13 +231,12 @@ func (m *mockup) buildMain() widget.Widget {
 }
 
 func (m *mockup) buildStatus() widget.Widget {
-	l := primitives.Text("").ContentSignal(m.status.AsReadonly()).FontSize(11).Color(m.p.txtSec)
-	r := primitives.Text("Unlock: auto").FontSize(11).Color(m.p.txtDim)
+	l := flex(primitives.Text("").ContentSignal(m.status.AsReadonly()).FontSize(11).Color(m.p.txtSec).Ellipsis())
+	r := hideBelow(540, primitives.Text("Unlock: auto").FontSize(11).Color(m.p.txtDim))
 	return newRow(
 		l,
-		hSpc(),
 		r,
-	).PadXY(20, 0).Height(30).Bg(m.p.hdrBg)
+	).Gap(12).PadXY(20, 0).Height(30).Bg(m.p.hdrBg)
 }
 
 func (m *mockup) syncProjs() {
@@ -286,7 +276,7 @@ func (m *mockup) syncEnvs() {
 	}).Height(26).PadX(10)
 	its = append(its, addEnv, hSpc())
 
-	db := primitives.Text(pr.Name + ".db").FontSize(11).Color(m.p.txtDim)
+	db := hideBelow(680, primitives.Text(pr.Name+".db").FontSize(11).Color(m.p.txtDim).Ellipsis())
 	its = append(its, db)
 
 	m.envSlot.Set(
@@ -340,22 +330,16 @@ func (m *mockup) syncKeys() {
 		}).Height(25).PadX(10).Font(11)
 
 		r := newRow(
-			primitives.Box(
-				newRow(
-					newKeyIcon(m.p.acc),
-					primitives.Text(kn).FontSize(13).Bold().Color(m.p.txt),
-				).Gap(8),
-			).Width(colKeyW),
-			flex(
-				primitives.Text(uri).FontSize(12).Color(m.p.txtSec).Ellipsis(),
-			),
-			primitives.Box(
-				primitives.Text(k.UpdAt).FontSize(11).Color(m.p.txtDim),
-			).Width(colUpdW),
+			newRow(
+				newKeyIcon(m.p.acc),
+				flex(primitives.Text(kn).FontSize(13).Bold().Color(m.p.txt).Ellipsis()),
+			).Gap(8),
+			primitives.Text(uri).FontSize(12).Color(m.p.txtSec).Ellipsis(),
+			primitives.Text(k.UpdAt).FontSize(11).Color(m.p.txtDim).Ellipsis(),
 			primitives.Box(
 				newRow(cpyBtn, updBtn, delBtn).Gap(6),
-			).Width(colActW),
-		).Gap(colGap).PadXY(colPadX, 0).Height(46)
+			),
+		).Gap(colGap).PadXY(colPadX, 0).Height(46).RespCols()
 
 		kr := newKeyRow(r, m.p)
 		rows = append(rows, kr)
@@ -568,15 +552,105 @@ func (m *mockup) showImportDlg(ctx widget.Context) {
 	)
 }
 
+const defaultHVApplySample = `ADD "STRIPE_KEY" "sk_demo_123"
+UPDATE "DB_URL" "postgres://new-host/app"
+SET "FEATURE_FLAG" "true"
+DELETE "JWT_SECRET" "ignored"`
+
 func (m *mockup) showApplyDlg(ctx widget.Context) {
 	pr := m.currProj()
-	m.showDropDlg(
-		ctx,
-		"Apply .hvapply",
-		"Drop a .hvapply file here or choose from disk",
-		fmt.Sprintf("Target vault: %s.db  (single atomic transaction)", pr.Name),
-		"Supports ADD, UPDATE (strict), SET (upsert), and DELETE.",
+	e := m.curEnv()
+	projIdx := m.projIdx
+	envIdx := m.envIdx
+
+	validSlot := newSlot(nil)
+	renderValidation := func(res hvParseResult) {
+		switch {
+		case res.FirstErr != "":
+			validSlot.Set(
+				primitives.Text(res.FirstErr).FontSize(11).Color(m.p.dng).Ellipsis(),
+			)
+		case len(res.Directives) == 0:
+			validSlot.Set(
+				primitives.Text(`Syntax: <DIRECTIVE> "<key>" "<value>"`).FontSize(11).Color(m.p.txtDim).Ellipsis(),
+			)
+		default:
+			msg := fmt.Sprintf("%d directive(s) valid  (%s)", len(res.Directives), hvCountsSummary(res.Counts))
+			validSlot.Set(
+				primitives.Text(msg).FontSize(11).Color(m.p.acc).Ellipsis(),
+			)
+		}
+	}
+
+	ed := newCodeEditor(defaultHVApplySample, m.p, m.clip, func(_ string, res hvParseResult) {
+		renderValidation(res)
+	})
+	renderValidation(ed.Parsed())
+
+	filePick := newRow(
+		flex(primitives.VBox(
+			primitives.Text("Drop a .hvapply file here or choose from disk").FontSize(12).Bold().Color(m.p.txt).Ellipsis(),
+			primitives.Text(fmt.Sprintf("Target vault: %s.db  (single atomic transaction)", pr.Name)).FontSize(11).Color(m.p.txtDim).Ellipsis(),
+		).Gap(2)),
+		newBtn("Browse", btnNeu, m.p, func(_ widget.Context) {
+			m.status.Set("File picker unavailable in mockup")
+		}).Height(28).PadX(12).Font(11),
+	).Gap(10).PadXY(14, 10)
+
+	dropZone := primitives.Box(filePick).Background(m.p.inBg).Rounded(6).BorderStyle(1, m.p.bdrStr)
+
+	cnt := primitives.VBox(
+		primitives.Text(fmt.Sprintf("Target: %s / %s  (atomic in-memory mockup — values are never displayed)", pr.Name, e.Name)).FontSize(11).Color(m.p.txtDim).Ellipsis(),
+		ed,
+		validSlot,
+		newHDiv(m.p.bdr),
+		dropZone,
+	).Gap(10)
+
+	maxH := float32(560)
+	if ctx != nil && ctx.WindowSize().Height > 0 {
+		maxH = max(240, ctx.WindowSize().Height*0.90)
+	}
+
+	dlg := dialog.New(
+		dialog.Title("Apply .hvapply"),
+		dialog.Content(cnt),
+		dialog.MaxWidth(620),
+		dialog.MaxHeight(maxH),
+		dialog.PainterOpt(dlgPainter{p: m.p}),
+		dialog.Actions(
+			dialog.Action{Label: "Cancel", Variant: dialog.VariantTextOnly},
+			dialog.Action{
+				Label:   "Apply",
+				Variant: dialog.VariantFilled,
+				Default: true,
+				OnClick: func() {
+					res := ed.Parsed()
+					if res.FirstErr != "" {
+						m.status.Set("Apply aborted — " + res.FirstErr)
+						return
+					}
+					if len(res.Directives) == 0 {
+						m.status.Set("Apply skipped — no directives entered")
+						return
+					}
+					targetEnv := &m.projs[projIdx].Envs[envIdx]
+					next, summary, err := applyHVToEnv(targetEnv.Keys, res.Directives)
+					if err != nil {
+						m.status.Set("Apply rolled back — " + err.Error())
+						return
+					}
+					targetEnv.Keys = next
+					m.syncProjs()
+					m.syncEnvs()
+					m.syncKeys()
+					m.status.Set(fmt.Sprintf("Applied to %s / %s (%s)", m.projs[projIdx].Name, targetEnv.Name, summary))
+				},
+			},
+		),
 	)
+	dlg.Show(ctx)
+	ctx.RequestFocus(ed)
 }
 
 func (m *mockup) showSettingsDlg(ctx widget.Context) {
@@ -613,7 +687,7 @@ func (m *mockup) showSettingsDlg(ctx widget.Context) {
 	)
 
 	cnt := primitives.VBox(
-		primitives.Text("Preview of ~/.config/hushvault/config.toml (mockup - not saved).").FontSize(11).Color(m.p.txtDim),
+		primitives.Text("Preview of ~/.config/hushring/config.toml (mockup - not saved).").FontSize(11).Color(m.p.txtDim).Ellipsis(),
 		m.field("vaults_dir", vDir),
 		m.field("unlock_mode", uMode),
 		m.field("keyfile_path", kfPath),
@@ -625,10 +699,24 @@ func (m *mockup) showSettingsDlg(ctx widget.Context) {
 		reqPass,
 	).Gap(10)
 
+	svH := float32(360)
+	maxH := float32(560)
+	if ctx != nil && ctx.WindowSize().Height > 0 {
+		wh := ctx.WindowSize().Height
+		maxH = max(240, wh*0.90)
+		svH = max(120, min(380, maxH-140))
+	}
+	sv := scrollview.New(
+		cnt,
+		scrollview.DirectionOpt(scrollview.Vertical),
+		scrollview.PainterOpt(m.pt.Scrollbar),
+	)
+
 	dlg := dialog.New(
 		dialog.Title("Settings"),
-		dialog.Content(cnt),
+		dialog.Content(primitives.Box(sv).Height(svH)),
 		dialog.MaxWidth(480),
+		dialog.MaxHeight(maxH),
 		dialog.PainterOpt(dlgPainter{p: m.p}),
 		dialog.Actions(
 			dialog.Action{Label: "Close", Variant: dialog.VariantOutlined},

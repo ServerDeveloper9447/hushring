@@ -1,4 +1,4 @@
-module hushvault/v1
+module hushring/v1
 
 go 1.27.0
 

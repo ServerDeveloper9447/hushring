@@ -16,7 +16,7 @@ func main() {
 	dt := devtools.NewDarkTheme(devtools.WithAccentColor(widget.Hex(0x3B9B7E)))
 
 	ggApp := gogpu.NewApp(gogpu.DefaultConfig().
-		WithTitle("HushVault").
+		WithTitle("HushRing").
 		WithSize(980, 620))
 
 	ui := app.New(

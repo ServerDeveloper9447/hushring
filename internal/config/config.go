@@ -8,14 +8,14 @@ import (
 	"path/filepath"
 )
 
-type UnlockModeFlag int
+type UnlockModeFlag string
 
 const (
-	UnlockModeAuto UnlockModeFlag = iota
-	UnlockModeKeyring
-	UnlockModeKeyfile
-	UnlockModeEnv
-	UnlockModePrompt
+	UnlockModeAuto    UnlockModeFlag = "auto"
+	UnlockModeKeyring UnlockModeFlag = "keyring"
+	UnlockModeKeyfile UnlockModeFlag = "keyfile"
+	UnlockModeEnv     UnlockModeFlag = "env"
+	UnlockModePrompt  UnlockModeFlag = "prompt"
 )
 
 type Config struct {
@@ -65,7 +65,8 @@ func Save(cfg Config) error {
 		return err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 
@@ -74,9 +75,13 @@ func Save(cfg Config) error {
 		return err
 	}
 
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-
-	return os.Chmod(path, 0o600)
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }

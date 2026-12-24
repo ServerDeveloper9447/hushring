@@ -3,7 +3,7 @@ package envfile
 import (
 	"bufio"
 	"fmt"
-	"hushvault/v1/internal/protocol"
+	"hushring/v1/internal/protocol"
 	"io"
 	"os"
 	"strings"
@@ -27,6 +27,15 @@ func ParseFile(path string) ([]Entry, error) {
 	return ParseReader(f)
 }
 
+func unquoteOuter(s string) string {
+	if len(s) >= 2 {
+		if (s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'') {
+			return s[1 : len(s)-1]
+		}
+	}
+	return s
+}
+
 func ParseReader(r io.Reader) ([]Entry, error) {
 	scn := bufio.NewScanner(r)
 	lines := 0
@@ -41,7 +50,11 @@ func ParseReader(r io.Reader) ([]Entry, error) {
 		if !ok {
 			return nil, fmt.Errorf("line %d missing '='", lines)
 		}
-		k, v = strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `'"`)
+		k = strings.TrimSpace(k)
+		if k == "" {
+			return nil, fmt.Errorf("line %d: empty key", lines)
+		}
+		v = unquoteOuter(strings.TrimSpace(v))
 		entry := Entry{
 			Name: k,
 			Raw:  v,

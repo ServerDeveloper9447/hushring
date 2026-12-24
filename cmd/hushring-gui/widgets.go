@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"slices"
 	"strconv"
 
 	"github.com/gogpu/ui/core/dialog"
@@ -181,17 +180,22 @@ func flex(ch widget.Widget) *flexW {
 
 type cRow struct {
 	widget.WidgetBase
-	kids []widget.Widget
-	gap  float32
-	padL float32
-	padR float32
-	padY float32
-	h    float32
-	bg   widget.Color
+	kids     []widget.Widget
+	gap      float32
+	padL     float32
+	padR     float32
+	padY     float32
+	h        float32
+	bg       widget.Color
+	respCols bool
+	vis      []bool
 }
 
 func newRow(kids ...widget.Widget) *cRow {
-	r := &cRow{kids: kids}
+	r := &cRow{kids: kids, vis: make([]bool, len(kids))}
+	for i := range r.vis {
+		r.vis[i] = true
+	}
 	r.SetSelf(r)
 	r.SetVisible(true)
 	r.SetEnabled(true)
@@ -212,8 +216,119 @@ func (r *cRow) PadLRTB(l, rt, y float32) *cRow {
 }
 func (r *cRow) Height(v float32) *cRow  { r.h = v; return r }
 func (r *cRow) Bg(c widget.Color) *cRow { r.bg = c; return r }
+func (r *cRow) RespCols() *cRow         { r.respCols = true; return r }
+
+func (r *cRow) layoutRespCols(ctx widget.Context, c geometry.Constraints) geometry.Size {
+	avW := c.MaxWidth - r.padL - r.padR
+	if avW < 0 {
+		avW = 0
+	}
+	avH := c.MaxHeight - r.padY*2
+	if r.h > 0 {
+		avH = r.h - r.padY*2
+	}
+	if avH < 0 {
+		avH = 0
+	}
+
+	showUpd := avW >= 620
+	showRef := avW >= 440
+
+	r.vis[0], r.vis[1], r.vis[2], r.vis[3] = true, showRef, showUpd, true
+
+	gaps := 1
+	if showRef {
+		gaps++
+	}
+	if showUpd {
+		gaps++
+	}
+	gapTotal := r.gap * float32(gaps)
+	usable := avW - gapTotal
+	if usable < 0 {
+		usable = 0
+	}
+
+	actW := colActW
+	if usable < 300 {
+		actW = max(120, usable*0.56)
+	}
+	if actW > usable {
+		actW = usable
+	}
+
+	var updW, keyW, refW float32
+	switch {
+	case showUpd && showRef:
+		updW = colUpdW
+		keyW = max(110, min(colKeyW, (usable-actW-updW)*0.34))
+		refW = max(0, usable-keyW-updW-actW)
+	case showRef:
+		keyW = max(100, min(164, (usable-actW)*0.36))
+		refW = max(0, usable-keyW-actW)
+	default:
+		keyW = max(0, usable-actW)
+	}
+
+	widths := [4]float32{keyW, refW, updW, actW}
+	var szs [4]geometry.Size
+	var maxH float32
+	for i := range 4 {
+		ch := r.kids[i]
+		if !r.vis[i] {
+			setBounds(ch, geometry.Rect{})
+			continue
+		}
+		w := widths[i]
+		cc := geometry.Constraints{MinWidth: w, MaxWidth: w, MaxHeight: avH}
+		sz := widget.LayoutChild(ch, ctx, cc)
+		sz.Width = w
+		szs[i] = sz
+		if sz.Height > maxH {
+			maxH = sz.Height
+		}
+	}
+
+	rowH := maxH + r.padY*2
+	cntH := maxH
+	if r.h > 0 {
+		rowH = r.h
+		cntH = rowH - r.padY*2
+	}
+
+	x := r.padL
+	visCount := 0
+	for i := range 4 {
+		if !r.vis[i] {
+			continue
+		}
+		if visCount > 0 {
+			x += r.gap
+		}
+		sz := szs[i]
+		y := r.padY + (cntH-sz.Height)/2
+		if y < r.padY {
+			y = r.padY
+		}
+		setBounds(r.kids[i], geometry.FromPointSize(geometry.Pt(x, y), sz))
+		x += sz.Width
+		visCount++
+	}
+
+	rowW := x + r.padR
+	if c.HasBoundedWidth() {
+		rowW = c.MaxWidth
+	}
+	res := c.Constrain(geometry.Sz(rowW, rowH))
+	r.SetBounds(geometry.FromPointSize(r.Position(), res))
+	return res
+}
 
 func (r *cRow) Layout(ctx widget.Context, c geometry.Constraints) geometry.Size {
+	if r.respCols && len(r.kids) == 4 {
+		return r.layoutRespCols(ctx, c)
+	}
+
 	avW := c.MaxWidth - r.padL - r.padR
 	if avW < 0 {
 		avW = 0
@@ -227,18 +342,29 @@ func (r *cRow) Layout(ctx widget.Context, c geometry.Constraints) geometry.Size 
 	}
 
 	n := len(r.kids)
+	if len(r.vis) != n {
+		r.vis = make([]bool, n)
+	}
 	szs := make([]geometry.Size, n)
 	flexN := 0
+	visN := 0
 	var fixW, maxH float32
 
 	for i, ch := range r.kids {
+		r.vis[i] = true
 		if _, ok := ch.(*flexW); ok {
 			flexN++
+			visN++
 			continue
 		}
 		cc := geometry.Constraints{MaxWidth: avW, MaxHeight: avH}
 		sz := widget.LayoutChild(ch, ctx, cc)
 		szs[i] = sz
+		if sz.Width == 0 && sz.Height == 0 {
+			r.vis[i] = false
+			continue
+		}
+		visN++
 		fixW += sz.Width
 		if sz.Height > maxH {
 			maxH = sz.Height
@@ -246,8 +372,8 @@ func (r *cRow) Layout(ctx widget.Context, c geometry.Constraints) geometry.Size 
 	}
 
 	var gapW float32
-	if n > 1 {
-		gapW = r.gap * float32(n-1)
+	if visN > 1 {
+		gapW = r.gap * float32(visN-1)
 	}
 
 	var fW float32
@@ -278,7 +404,15 @@ func (r *cRow) Layout(ctx widget.Context, c geometry.Constraints) geometry.Size 
 	}
 
 	x := r.padL
+	placed := 0
 	for i, ch := range r.kids {
+		if !r.vis[i] {
+			setBounds(ch, geometry.Rect{})
+			continue
+		}
+		if placed > 0 {
+			x += r.gap
+		}
 		sz := szs[i]
 		y := r.padY + (cntH-sz.Height)/2
 		if y < r.padY {
@@ -286,9 +420,7 @@ func (r *cRow) Layout(ctx widget.Context, c geometry.Constraints) geometry.Size 
 		}
 		setBounds(ch, geometry.FromPointSize(geometry.Pt(x, y), sz))
 		x += sz.Width
-		if i < n-1 {
-			x += r.gap
-		}
+		placed++
 	}
 
 	rowW := x + r.padR
@@ -308,12 +440,17 @@ func (r *cRow) Draw(ctx widget.Context, cv widget.Canvas) {
 	if !r.bg.IsTransparent() {
 		cv.DrawRect(b, r.bg)
 	}
+	cv.PushClip(b)
 	cv.PushTransform(b.Min)
-	for _, ch := range r.kids {
+	for i, ch := range r.kids {
+		if i < len(r.vis) && !r.vis[i] {
+			continue
+		}
 		widget.StampScreenOrigin(ch, cv)
 		widget.DrawChild(ch, ctx, cv)
 	}
 	cv.PopTransform()
+	cv.PopClip()
 }
 
 func (r *cRow) Event(ctx widget.Context, e event.Event) bool {
@@ -323,8 +460,11 @@ func (r *cRow) Event(ctx widget.Context, e event.Event) bool {
 	if me, ok := e.(*event.MouseEvent); ok {
 		loc := *me
 		loc.Position = me.Position.Sub(r.Bounds().Min)
-		for _, ch := range slices.Backward(r.kids) {
-
+		for i := len(r.kids) - 1; i >= 0; i-- {
+			if i < len(r.vis) && !r.vis[i] {
+				continue
+			}
+			ch := r.kids[i]
 			if getBounds(ch).Contains(loc.Position) {
 				if ch.Event(ctx, &loc) {
 					return true
@@ -333,8 +473,11 @@ func (r *cRow) Event(ctx widget.Context, e event.Event) bool {
 		}
 		return false
 	}
-	for _, v := range slices.Backward(r.kids) {
-		if v.Event(ctx, e) {
+	for i := len(r.kids) - 1; i >= 0; i-- {
+		if i < len(r.vis) && !r.vis[i] {
+			continue
+		}
+		if r.kids[i].Event(ctx, e) {
 			return true
 		}
 	}
@@ -342,6 +485,135 @@ func (r *cRow) Event(ctx widget.Context, e event.Event) bool {
 }
 
 func (r *cRow) Children() []widget.Widget { return r.kids }
+
+type whenMinWin struct {
+	wrap
+	minW float32
+	show bool
+}
+
+func hideBelow(minW float32, ch widget.Widget) *whenMinWin {
+	w := &whenMinWin{minW: minW, show: true}
+	w.init(w, ch)
+	return w
+}
+
+func (w *whenMinWin) Layout(ctx widget.Context, c geometry.Constraints) geometry.Size {
+	winW := ctx.WindowSize().Width
+	w.show = winW == 0 || winW >= w.minW
+	if !w.show || w.ch == nil {
+		sz := c.Constrain(geometry.Sz(0, 0))
+		w.SetBounds(geometry.FromPointSize(w.Position(), sz))
+		return sz
+	}
+	return w.wrap.Layout(ctx, c)
+}
+
+func (w *whenMinWin) Draw(ctx widget.Context, cv widget.Canvas) {
+	if !w.show {
+		return
+	}
+	w.wrap.Draw(ctx, cv)
+}
+
+func (w *whenMinWin) Event(ctx widget.Context, e event.Event) bool {
+	if !w.show {
+		return false
+	}
+	return w.wrap.Event(ctx, e)
+}
+
+type respSplit struct {
+	widget.WidgetBase
+	side widget.Widget
+	div  widget.Widget
+	main widget.Widget
+}
+
+func newRespSplit(side, div, main widget.Widget) *respSplit {
+	s := &respSplit{side: side, div: div, main: main}
+	s.SetSelf(s)
+	s.SetVisible(true)
+	s.SetEnabled(true)
+	for _, ch := range []widget.Widget{side, div, main} {
+		setParent(ch, s)
+	}
+	return s
+}
+
+func (s *respSplit) Layout(ctx widget.Context, c geometry.Constraints) geometry.Size {
+	w := c.MaxWidth
+	h := c.MaxHeight
+	if w == geometry.Infinity {
+		w = 980
+	}
+	if h == geometry.Infinity {
+		h = 574
+	}
+	sideW := max(128, min(216, w*0.22))
+	if sideW > w*0.36 {
+		sideW = max(96, w*0.36)
+	}
+	mainW := max(0, w-sideW-1)
+
+	ssz := widget.LayoutChild(s.side, ctx, geometry.Tight(geometry.Sz(sideW, h)))
+	dsz := widget.LayoutChild(s.div, ctx, geometry.Tight(geometry.Sz(1, h)))
+	msz := widget.LayoutChild(s.main, ctx, geometry.Tight(geometry.Sz(mainW, h)))
+
+	setBounds(s.side, geometry.FromPointSize(geometry.Pt(0, 0), ssz))
+	setBounds(s.div, geometry.FromPointSize(geometry.Pt(sideW, 0), dsz))
+	setBounds(s.main, geometry.FromPointSize(geometry.Pt(sideW+1, 0), msz))
+
+	res := c.Constrain(geometry.Sz(w, h))
+	s.SetBounds(geometry.FromPointSize(s.Position(), res))
+	return res
+}
+
+func (s *respSplit) Draw(ctx widget.Context, cv widget.Canvas) {
+	if !s.IsVisible() {
+		return
+	}
+	b := s.Bounds()
+	cv.PushClip(b)
+	cv.PushTransform(b.Min)
+	for _, ch := range []widget.Widget{s.side, s.div, s.main} {
+		widget.StampScreenOrigin(ch, cv)
+		widget.DrawChild(ch, ctx, cv)
+	}
+	cv.PopTransform()
+	cv.PopClip()
+}
+
+func (s *respSplit) Event(ctx widget.Context, e event.Event) bool {
+	if !s.IsVisible() || !s.IsEnabled() {
+		return false
+	}
+	if me, ok := e.(*event.MouseEvent); ok {
+		loc := *me
+		loc.Position = me.Position.Sub(s.Bounds().Min)
+		for _, ch := range []widget.Widget{s.main, s.side} {
+			if getBounds(ch).Contains(loc.Position) && ch.Event(ctx, &loc) {
+				return true
+			}
+		}
+		return false
+	}
+	if we, ok := e.(*event.WheelEvent); ok {
+		loc := *we
+		loc.Position = we.Position.Sub(s.Bounds().Min)
+		for _, ch := range []widget.Widget{s.main, s.side} {
+			if getBounds(ch).Contains(loc.Position) && ch.Event(ctx, &loc) {
+				return true
+			}
+		}
+		return false
+	}
+	return s.main.Event(ctx, e) || s.side.Event(ctx, e)
+}
+
+func (s *respSplit) Children() []widget.Widget {
+	return []widget.Widget{s.side, s.div, s.main}
+}
 
 type spacer struct {
 	widget.WidgetBase
@@ -533,8 +805,10 @@ func (it *projItem) Draw(_ widget.Context, cv widget.Canvas) {
 	if it.sel || it.hov {
 		fg = it.p.txt
 	}
-	nr := geometry.NewRect(b.Min.X+26, b.Min.Y, b.Width()-60, b.Height())
+	nr := geometry.NewRect(b.Min.X+26, b.Min.Y, max(0, b.Width()-60), b.Height())
+	cv.PushClip(nr)
 	cv.DrawText(it.name, nr, 13, fg, it.sel, widget.TextAlignLeft)
+	cv.PopClip()
 
 	cs := strconv.Itoa(it.kCnt)
 	pW, pH := float32(22), float32(18)
@@ -636,6 +910,7 @@ func (t *envTab) Draw(_ widget.Context, cv widget.Canvas) {
 		sx = b.Min.X + 8
 	}
 
+	cv.PushClip(b)
 	tr := geometry.NewRect(sx, b.Min.Y, lw+4, b.Height())
 	cv.DrawText(t.lbl, tr, 13, fg, t.sel, widget.TextAlignLeft)
 
@@ -654,6 +929,7 @@ func (t *envTab) Draw(_ widget.Context, cv widget.Canvas) {
 		bar := geometry.NewRect(b.Min.X+6, b.Max.Y-2, b.Width()-12, 2)
 		cv.DrawRect(bar, t.p.acc)
 	}
+	cv.PopClip()
 }
 
 func (t *envTab) Event(ctx widget.Context, e event.Event) bool {
@@ -803,7 +1079,9 @@ func (b *btn) Draw(_ widget.Context, cv widget.Canvas) {
 		cv.StrokeRoundRect(r, bdr, rad, 1)
 	}
 
+	cv.PushClip(r)
 	cv.DrawText(b.lbl, r, b.fs, fg, b.kind == btnPri, widget.TextAlignCenter)
+	cv.PopClip()
 }
 
 func (b *btn) clearPrs(ctx widget.Context) {
@@ -894,7 +1172,9 @@ func (p *pill) Draw(_ widget.Context, cv widget.Canvas) {
 	if !p.bdr.IsTransparent() {
 		cv.StrokeRoundRect(b, p.bdr, 10, 1)
 	}
+	cv.PushClip(b)
 	cv.DrawText(p.lbl, b, 10, p.fg, true, widget.TextAlignCenter)
+	cv.PopClip()
 }
 
 func (p *pill) Event(_ widget.Context, _ event.Event) bool { return false }

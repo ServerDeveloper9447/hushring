@@ -113,10 +113,10 @@ var cfg = struct {
 	FailClosed   bool
 	RequirePass  bool
 }{
-	VaultsDir:    "~/.local/share/hushvault/vaults",
+	VaultsDir:    "~/.local/share/hushring/vaults",
 	UnlockMode:   "auto",
-	KeyfilePath:  "~/.config/hushvault/master.key",
-	MasterKeyEnv: "HUSHVAULT_MASTER_KEY",
+	KeyfilePath:  "~/.config/hushring/master.key",
+	MasterKeyEnv: "HUSHRING_MASTER_KEY",
 	DefaultEnv:   "dev",
 	FailClosed:   true,
 	RequirePass:  false,

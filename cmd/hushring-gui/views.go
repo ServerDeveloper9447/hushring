@@ -173,7 +173,7 @@ func (m *mockup) buildMain() widget.Widget {
 		m.showImportDlg(ctx)
 	}).Height(30).PadX(8)
 
-	appBtn := newBtn("Apply .hvapply", btnGst, m.p, func(ctx widget.Context) {
+	appBtn := newBtn("Apply .hrapply", btnGst, m.p, func(ctx widget.Context) {
 		m.showApplyDlg(ctx)
 	}).Height(30).PadX(8)
 

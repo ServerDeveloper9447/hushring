@@ -15,8 +15,15 @@ type ArgonParams struct {
 	KeyLen  uint32
 }
 
+type SlotType string
+
+const (
+	DailySlot    SlotType = "daily"
+	RecoverySlot SlotType = "recovery"
+)
+
 type KeySlot struct {
-	Name       string
+	Name       SlotType
 	WrappedDEK []byte
 	Nonce      []byte
 	Salt       []byte
@@ -44,6 +51,7 @@ func GenerateRecoveryKey() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer Zero(dek)
 	b32 := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(dek)
 	var out strings.Builder
 	for i := 0; i < len(b32); i += 6 {

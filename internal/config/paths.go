@@ -61,15 +61,11 @@ func VaultDir() (string, error) {
 	return filepath.Join(base, "vaults"), nil
 }
 
-func VaultPath(proj string) (string, error) {
+func VaultPath(dir, proj string) (string, error) {
 	if err := ValidateName(proj); err != nil {
 		return "", err
 	}
-	base, err := VaultDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(base, proj+".db"), nil
+	return filepath.Join(dir, proj+".db"), nil
 }
 
 func DefaultKeyfilePath() (string, error) {

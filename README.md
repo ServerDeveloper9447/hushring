@@ -59,9 +59,9 @@ DELETE "OLD_TOKEN"
 
 | Item | Linux (XDG) | Windows |
 | :--- | :--- | :--- |
-| Vaults | `~/.local/share/hushring/vaults/<project>.db` | `%LOCALAPPDATA%\hushring\vaults\<project>.db` |
-| Config | `~/.config/hushring/config.json` | `%LOCALAPPDATA%\hushring\config.json` |
-| Keyfile | `~/.config/hushring/master.key` | `%LOCALAPPDATA%\hushring\master.key` |
+| Vaults | `~/.local/share/hushring/vaults/<project>.db` | `%APPDATA%\hushring\vaults\<project>.db` |
+| Config | `~/.config/hushring/config.json` | `%APPDATA%\hushring\config.json` |
+| Keyfile | `~/.config/hushring/master.key` | `%APPDATA%\hushring\master.key` |
 | Protocol handler | `~/.local/share/applications/hushring.desktop` | `HKCU\Software\Classes\hush` |
 
 ## Repo structure
@@ -76,8 +76,8 @@ internal/
   envfile/        # .env file parser (done)
   protocol/       # hush:// parser (done)
   apply/          # Directive parser (done); exec.go (todo)
-  unlock/         # Env/keyfile/keyring/prompt parser (todo)
-  vault/          # SQLite & transactions (todo)
+  unlock/         # Env/keyfile/keyring/prompt parser
+  vault/          # SQLite & transactions
 packaging/
   windows/        # NSIS install script (stub)
 ```
@@ -103,10 +103,12 @@ The code is released under [GNU Affero General Public License v3.0](LICENSE).
 - The current mock GUI is generated with AI
 - Design the folder structure, files and what each file would have
 - Brainstorming edge cases
-- AI has not touched the actual business logic in `internal/` in any way, shape or form.
+- AI has not touched the actual business logic in `internal/` in any way, shape or form. You may fight me on it but remember, a language's syntax and logic stays the same for both human and ai.
+- Find bugs and logic fails in the code
 
 ## HI (Human Intelligence) Usage Declaration
 - HI is used to actually create and edit the files and code in `internal/` except the test files
 - create the Readme.md
 - final review, testing and manual approval of each commit
+- fix bugs and logic fails in the code found by AI
 - fighting with the internal urge to use AI

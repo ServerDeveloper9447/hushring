@@ -35,6 +35,7 @@ func ParseFile(path string) ([]Directive, error) {
 
 func ParseReader(r io.Reader) ([]Directive, error) {
 	scn := bufio.NewScanner(r)
+	scn.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	var dirs []Directive
 	for lineNum := 1; scn.Scan(); lineNum++ {
 		line := strings.TrimSpace(scn.Text())

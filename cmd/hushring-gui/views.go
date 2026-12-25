@@ -589,7 +589,7 @@ func (m *mockup) showApplyDlg(ctx widget.Context) {
 
 	filePick := newRow(
 		flex(primitives.VBox(
-			primitives.Text("Drop a .hvapply file here or choose from disk").FontSize(12).Bold().Color(m.p.txt).Ellipsis(),
+			primitives.Text("Drop a .hrapply file here or choose from disk").FontSize(12).Bold().Color(m.p.txt).Ellipsis(),
 			primitives.Text(fmt.Sprintf("Target vault: %s.db  (single atomic transaction)", pr.Name)).FontSize(11).Color(m.p.txtDim).Ellipsis(),
 		).Gap(2)),
 		newBtn("Browse", btnNeu, m.p, func(_ widget.Context) {
@@ -613,7 +613,7 @@ func (m *mockup) showApplyDlg(ctx widget.Context) {
 	}
 
 	dlg := dialog.New(
-		dialog.Title("Apply .hvapply"),
+		dialog.Title("Apply .hrapply"),
 		dialog.Content(cnt),
 		dialog.MaxWidth(620),
 		dialog.MaxHeight(maxH),

@@ -75,14 +75,14 @@ func Register(path string) error {
 	if err != nil {
 		return err
 	}
-	base, err := appsDir()
+	p, err := desktopFilePath()
 	if err != nil {
 		return err
 	}
+	base := filepath.Dir(p)
 	if err := os.MkdirAll(base, 0o755); err != nil {
 		return err
 	}
-	p := filepath.Join(base, config.AppName+".desktop")
 	resp := fmt.Sprintf(`[Desktop Entry]
 Name=HushRing
 Exec=%s %%u

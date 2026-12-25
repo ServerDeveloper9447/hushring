@@ -25,35 +25,51 @@ type Config struct {
 	RequirePassphrase bool           `json:"require_passphrase"`
 	DefaultEnv        string         `json:"default_env"`
 	FailClosed        bool           `json:"fail_closed"`
+	VaultDir          string         `json:"vault_dir"`
+	LastProject       string         `json:"last_project,omitempty"`
+	LastEnv           string         `json:"last_env,omitempty"`
 }
 
-func Default() Config {
+func Default() (Config, error) {
+	dir, err := VaultDir()
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		UnlockMode:        UnlockModeAuto,
 		DefaultEnv:        "dev",
 		MasterKeyEnv:      "HUSHRING_MASTER_KEY",
 		FailClosed:        true,
 		RequirePassphrase: false,
-	}
+		VaultDir:          dir,
+	}, nil
 }
 
 func Load() (Config, error) {
+	cfg, err := Default()
+	if err != nil {
+		return Config{}, err
+	}
+
 	path, err := ConfigPath()
 	if err != nil {
-		return Default(), err
+		return Config{}, err
 	}
 
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return Default(), nil
+			return cfg, nil
 		}
-		return Default(), err
+		return Config{}, err
 	}
+	defDir := cfg.VaultDir
 
-	cfg := Default()
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return Default(), err
+		return Config{}, err
+	}
+	if cfg.VaultDir == "" {
+		cfg.VaultDir = defDir
 	}
 
 	return cfg, nil

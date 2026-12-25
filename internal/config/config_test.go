@@ -27,16 +27,25 @@ func TestVaultPath(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", tmp)
 
-	p, err := VaultPath("demo")
+	dir, err := VaultDir()
+	if err != nil {
+		t.Fatalf("VaultDir: %v", err)
+	}
+	wantDir := filepath.Join(tmp, AppName, "vaults")
+	if dir != wantDir {
+		t.Fatalf("VaultDir: got %q, want %q", dir, wantDir)
+	}
+
+	p, err := VaultPath(tmp, "demo")
 	if err != nil {
 		t.Fatalf("VaultPath(demo): %v", err)
 	}
-	want := filepath.Join(tmp, AppName, "vaults", "demo.db")
+	want := filepath.Join(tmp, "demo.db")
 	if p != want {
 		t.Fatalf("got %q, want %q", p, want)
 	}
 
-	if _, err := VaultPath(".."); err == nil {
+	if _, err := VaultPath(tmp, ".."); err == nil {
 		t.Fatal("VaultPath(..) expected error, got nil")
 	}
 }
@@ -46,7 +55,10 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", tmp)
 	t.Setenv("APPDATA", tmp)
 
-	cfg := Default()
+	cfg, err := Default()
+	if err != nil {
+		t.Fatalf("Default: %v", err)
+	}
 	cfg.UnlockMode = UnlockModeKeyfile
 	cfg.KeyfilePath = "/tmp/master.key"
 	cfg.DefaultEnv = "prod"

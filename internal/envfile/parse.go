@@ -38,6 +38,7 @@ func unquoteOuter(s string) string {
 
 func ParseReader(r io.Reader) ([]Entry, error) {
 	scn := bufio.NewScanner(r)
+	scn.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	lines := 0
 	entries := []Entry{}
 	for scn.Scan() {

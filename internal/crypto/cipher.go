@@ -13,7 +13,7 @@ func Encrypt(dek, plaintext []byte) ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid DEK: %w", err)
 	}
-	nonce := make([]byte, chchpoly.NonceSize(), chchpoly.NonceSize()+len(plaintext)+chchpoly.Overhead())
+	nonce := make([]byte, chchpoly.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, nil, fmt.Errorf("generate nonce: %w", err)
 	}

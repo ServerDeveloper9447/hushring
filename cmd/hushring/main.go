@@ -138,12 +138,20 @@ func main() {
 			}
 
 			genDaily := false
-			daily, err := unlock.ResolveKey(cfg, proj)
-			if errors.Is(err, unlock.ErrNoKeySource) ||
-				(cfg.UnlockMode == config.UnlockModeKeyring && errors.Is(err, keyring.ErrNotFound)) ||
-				(cfg.UnlockMode == config.UnlockModeKeyfile && errors.Is(err, os.ErrNotExist)) {
+			var (
+				daily []byte
+				xerr  error
+			)
+			if cfg.UnlockMode == config.UnlockModeAuto && !cfg.RequirePassphrase {
+				daily, xerr = unlock.ResolveAutoKey(cfg)
+			} else {
+				daily, xerr = unlock.ResolveKey(cfg, proj)
+			}
+			if errors.Is(xerr, unlock.ErrNoKeySource) ||
+				(cfg.UnlockMode == config.UnlockModeKeyring && errors.Is(xerr, keyring.ErrNotFound)) ||
+				(cfg.UnlockMode == config.UnlockModeKeyfile && errors.Is(xerr, os.ErrNotExist)) {
 				if cfg.RequirePassphrase || cfg.UnlockMode == config.UnlockModePrompt {
-					return err
+					return xerr
 				}
 				if cfg.UnlockMode == config.UnlockModeEnv {
 					envName := cfg.MasterKeyEnv
@@ -159,8 +167,8 @@ func main() {
 				defer crypto.Zero(raw)
 				daily = []byte(base64.StdEncoding.EncodeToString(raw))
 				genDaily = true
-			} else if err != nil {
-				return err
+			} else if xerr != nil {
+				return xerr
 			}
 			defer crypto.Zero(daily)
 

@@ -67,6 +67,39 @@ func passPrompt(proj string) ([]byte, error) {
 	return key, nil
 }
 
+func ResolveAutoKey(cfg config.Config) ([]byte, error) {
+	if Available() {
+		k, err := Get(DefKeyring)
+		if err == nil && len(k) > 0 {
+			return k, nil
+		}
+		if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			return nil, err
+		}
+	}
+	keyfile := cfg.KeyfilePath
+	if keyfile == "" {
+		keyfile, _ = config.DefaultKeyfilePath()
+	}
+	if keyfile != "" {
+		k, err := ReadKeyfile(keyfile)
+		if err == nil {
+			return k, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+	}
+	envName := cfg.MasterKeyEnv
+	if envName == "" {
+		envName = "HUSHRING_MASTER_KEY"
+	}
+	if v := os.Getenv(envName); v != "" {
+		return []byte(v), nil
+	}
+	return nil, ErrNoKeySource
+}
+
 func ResolveKey(cfg config.Config, project string) ([]byte, error) {
 	if err := config.ValidateName(project); err != nil {
 		return nil, err
@@ -86,28 +119,11 @@ func ResolveKey(cfg config.Config, project string) ([]byte, error) {
 
 	switch cfg.UnlockMode {
 	case config.UnlockModeAuto:
-		if Available() {
-			k, err := Get(DefKeyring)
-			if err == nil && len(k) > 0 {
-				return k, nil
-			}
-			if err != nil && !errors.Is(err, keyring.ErrNotFound) {
-				return nil, err
-			}
+		k, err := ResolveAutoKey(cfg)
+		if errors.Is(err, ErrNoKeySource) {
+			return passPrompt(project)
 		}
-		if keyfile != "" {
-			k, err := ReadKeyfile(keyfile)
-			if err == nil {
-				return k, nil
-			}
-			if !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-		}
-		if v := os.Getenv(envName); v != "" {
-			return []byte(v), nil
-		}
-		return passPrompt(project)
+		return k, err
 	case config.UnlockModeKeyring:
 		k, err := Get(DefKeyring)
 		if err != nil {

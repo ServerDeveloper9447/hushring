@@ -208,3 +208,42 @@ func TestCLIEndToEnd(t *testing.T) {
 		t.Fatal("run with missing ref (fail_closed=true): expected error, got nil")
 	}
 }
+
+func TestCLIAutoInit(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("uses unreachable D-Bus address to avoid touching real OS keyring")
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "hushring")
+	build := exec.Command("go", "build", "-o", bin, ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+
+	cfgHome := filepath.Join(tmp, "cfg")
+	dataHome := filepath.Join(tmp, "data")
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + tmp,
+		"XDG_CONFIG_HOME=" + cfgHome,
+		"XDG_DATA_HOME=" + dataHome,
+		"XDG_RUNTIME_DIR=" + filepath.Join(tmp, "runtime"),
+		"DBUS_SESSION_BUS_ADDRESS=unix:path=" + filepath.Join(tmp, "no-dbus.sock"),
+	}
+
+	out, stderr, err := runCLI(t, bin, env, "", "init", "autoproj")
+	if err != nil {
+		t.Fatalf("auto init: %v\nstdout: %s\nstderr: %s", err, out, stderr)
+	}
+	kf := filepath.Join(cfgHome, "hushring", "master.key")
+	info, err := os.Stat(kf)
+	if err != nil {
+		t.Fatalf("expected master.key to be created: %v", err)
+	}
+	if info.Mode().Perm() != 0o400 {
+		t.Fatalf("master.key mode = %04o, want 0400", info.Mode().Perm())
+	}
+	if _, stderr, err := runCLI(t, bin, env, "val\n", "add", "autoproj", "dev", "K", "--stdin"); err != nil {
+		t.Fatalf("add after auto init: %v\nstderr: %s", err, stderr)
+	}
+}

@@ -304,11 +304,37 @@ func main() {
 	}
 
 	listCmd := &cobra.Command{
-		Use:          "list <project> [env]",
-		Short:        "Lists keys for the project. Lists keys in the env if specified.",
-		Args:         cobra.RangeArgs(1, 2),
+		Use:          "list [project] [env]",
+		Short:        "Lists projects. Lists keys for the project. Lists keys in the env if specified.",
+		Args:         cobra.MaximumNArgs(2),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				v := cfg.VaultDir
+				dir, err := os.ReadDir(v)
+				if err != nil {
+					if errors.Is(err, os.ErrNotExist) {
+						return errors.New("no projects to list")
+					}
+					return err
+				}
+				if len(dir) == 0 {
+					return errors.New("no projects to list")
+				}
+				fmt.Println("Projects list: ")
+				fmt.Println("---------------")
+				for _, d := range dir {
+					if d.IsDir() {
+						continue
+					}
+					p, ok := strings.CutSuffix(d.Name(), ".db")
+					if !ok {
+						continue
+					}
+					fmt.Println(p)
+				}
+				return nil
+			}
 			v, err := vault.Open(cfg.VaultDir, args[0])
 			if err != nil {
 				return err
@@ -330,6 +356,9 @@ func main() {
 				keys, err := v.ListKeys(e)
 				if err != nil {
 					return err
+				}
+				if len(keys) == 0 {
+					return errors.New("no keys to show")
 				}
 				fmt.Printf("Keys for %s/%s:\n", args[0], e)
 				w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)

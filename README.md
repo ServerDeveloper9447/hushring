@@ -10,7 +10,7 @@ HushRing is a local-first secret manager written in Go, which writes the encrypt
 - **Write only:** no secret values appear in the CLI or GUI. You can only see project names, environment names, and keys.
 - **Per-project vaults:** for each project a file `vaults/<project>.db` is created in SQLite DB which makes it possible to remove individual projects, keep projects in a clean and isolated state.
 - **Envelope encryption:** a vault always has its DEK (a 32-byte XChaCha20-Poly1305 encryption key) encrypted to slots via Argon2id:
-  - **Slot 1 (`daily`):** uses either `HUSHRING_MASTER_KEY` or a keyfile (`0400`), or OS keyring, or interactive prompt for the passcode.
+  - **Slot 1 (`daily`):** uses OS keyring, a keyfile (`0400`), `HUSHRING_MASTER_KEY`, or an interactive passphrase prompt.
   - **Slot 2 (`recovery`):** contains an offsite recovery key generated automatically by `init`.
 - **Statically linked binaries:** consists of a CLI called `cmd/hushring` and optionally GUI (`cmd/hushring-gui`) built with `gogpu/ui`.
 
@@ -75,9 +75,9 @@ internal/
   crypto/         # XChaCha20-Poly1305, Argon2id, envelope key slots, Zero (done)
   envfile/        # .env file parser (done)
   protocol/       # hush:// parser (done)
-  apply/          # Directive parser (done); exec.go (todo)
-  unlock/         # Env/keyfile/keyring/prompt parser
-  vault/          # SQLite & transactions
+  apply/          # Directive parser (done)
+  unlock/         # Keyring/keyfile/env/prompt resolver (done)
+  vault/          # SQLite & transactions (done)
 packaging/
   windows/        # NSIS install script (stub)
 ```

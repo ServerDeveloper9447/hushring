@@ -4,12 +4,18 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"hushring/v1/internal/config"
 	"io"
 	"os"
 	"runtime"
 
+	"github.com/zalando/go-keyring"
 	"golang.org/x/term"
 )
+
+const DefKeyring = "default"
+
+var ErrNoKeySource = errors.New("no unlock key source available")
 
 func PromptPass(prompt string) (b []byte, err error) {
 	fmt.Fprint(os.Stderr, prompt)
@@ -45,4 +51,86 @@ func ReadKeyfile(path string) ([]byte, error) {
 		return nil, errors.New("keyfile is empty")
 	}
 	return key, nil
+}
+
+func passPrompt(proj string) ([]byte, error) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return nil, ErrNoKeySource
+	}
+	key, err := PromptPass("Passphrase for " + proj + ": ")
+	if err != nil {
+		return nil, err
+	}
+	if len(key) == 0 {
+		return nil, errors.New("passphrase cannot be empty")
+	}
+	return key, nil
+}
+
+func ResolveKey(cfg config.Config, project string) ([]byte, error) {
+	if err := config.ValidateName(project); err != nil {
+		return nil, err
+	}
+	if cfg.RequirePassphrase {
+		return passPrompt(project)
+	}
+
+	keyfile := cfg.KeyfilePath
+	if keyfile == "" {
+		keyfile, _ = config.DefaultKeyfilePath()
+	}
+	envName := cfg.MasterKeyEnv
+	if envName == "" {
+		envName = "HUSHRING_MASTER_KEY"
+	}
+
+	switch cfg.UnlockMode {
+	case config.UnlockModeAuto:
+		if Available() {
+			k, err := Get(DefKeyring)
+			if err == nil && len(k) > 0 {
+				return k, nil
+			}
+			if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+				return nil, err
+			}
+		}
+		if keyfile != "" {
+			k, err := ReadKeyfile(keyfile)
+			if err == nil {
+				return k, nil
+			}
+			if !errors.Is(err, os.ErrNotExist) {
+				return nil, err
+			}
+		}
+		if v := os.Getenv(envName); v != "" {
+			return []byte(v), nil
+		}
+		return passPrompt(project)
+	case config.UnlockModeKeyring:
+		k, err := Get(DefKeyring)
+		if err != nil {
+			return nil, err
+		}
+		if len(k) == 0 {
+			return nil, ErrNoKeySource
+		}
+		return k, nil
+	case config.UnlockModeKeyfile:
+		if keyfile == "" {
+			return nil, ErrNoKeySource
+		}
+		return ReadKeyfile(keyfile)
+	case config.UnlockModeEnv:
+		v := os.Getenv(envName)
+		if v == "" {
+			return nil, fmt.Errorf("%s not set: %w", envName, ErrNoKeySource)
+		}
+		return []byte(v), nil
+	case config.UnlockModePrompt:
+		return passPrompt(project)
+	default:
+		return nil, fmt.Errorf("unknown unlock mode %q", cfg.UnlockMode)
+	}
 }

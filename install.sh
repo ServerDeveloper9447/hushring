@@ -2,8 +2,23 @@
 set -euo pipefail
 
 BASE_URL="https://github.com/ServerDeveloper9447/hushring/releases/latest/download"
-INSTALL_DIR="${HOME}/.local/bin"
 TMPDIR_WORK=""
+
+cleanup() {
+	case "${TMPDIR_WORK:-}" in
+	"" | /) ;;
+	*) rm -rf -- "$TMPDIR_WORK" ;;
+	esac
+}
+trap cleanup EXIT
+
+require_home() {
+	if [ -z "${HOME:-}" ] || [ "$HOME" = "/" ]; then
+		echo "error: HOME is unset or '/'; refusing to resolve user paths" >&2
+		exit 1
+	fi
+	HOME="${HOME%/}"
+}
 
 need_cmd() {
 	if ! command -v "$1" >/dev/null 2>&1; then
@@ -72,13 +87,26 @@ add_to_path_rc() {
 }
 
 install_windows() {
-    raw_arch="${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-$(uname -m)}}"
+	if [ "$1" = "uninstall" ]; then
+		echo "Opening Windows Installed Apps settings..."
+		if command -v cmd.exe >/dev/null 2>&1; then
+			cmd.exe //c start "" "ms-settings:appsfeatures"
+		else
+			echo "Uninstall HushRing from Windows Settings -> Apps -> Installed apps."
+		fi
+		exit 0
+	fi
+
+	need_cmd curl
+	local raw_arch="${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-$(uname -m)}}"
+	local arch
 	arch="$(detect_arch "$raw_arch")"
 
 	local file="HushRing-Setup-windows-${arch}.exe"
-	local out="${TMPDIR:-/tmp}/${file}"
+	local base="${TMPDIR:-/tmp}"
+	base="${base%/}"
+	local out="${base:-/tmp}/${file}"
 	TMPDIR_WORK="$(mktemp -d)"
-	trap 'rm -rf "$TMPDIR_WORK"' EXIT
 	local sums="${TMPDIR_WORK}/SHA256SUMS.txt"
 
 	echo "Downloading $file..."
@@ -100,20 +128,51 @@ install_windows() {
 	exit 0
 }
 
-install_linux() {
-	arch="$(detect_arch)"
+uninstall_linux() {
+	require_home
+	local install_dir="${HOME}/.local/bin"
+	local data_home="${XDG_DATA_HOME:-${HOME}/.local/share}"
+	data_home="${data_home%/}"
+	if [ -z "$data_home" ] || [ "$data_home" = "/" ]; then
+		echo "error: invalid XDG_DATA_HOME; refusing to modify /" >&2
+		exit 1
+	fi
 
-    want_gui=""
-	for arg in "$@"; do
-		case "$arg" in
-		--gui) want_gui="yes" ;;
-		--no-gui) want_gui="no" ;;
-		*)
-			echo "error: unknown option: $arg (use --gui or --no-gui)" >&2
-			exit 1
-			;;
-		esac
+	local removed=0
+	for bin in "${install_dir}/hushring" "${install_dir}/hushring-gui"; do
+		if [ -e "$bin" ] || [ -L "$bin" ]; then
+			rm -f -- "$bin"
+			echo "Removed $bin"
+			removed=1
+		fi
 	done
+
+	local desktop="${data_home}/applications/hushring.desktop"
+	if [ -e "$desktop" ] || [ -L "$desktop" ]; then
+		rm -f -- "$desktop"
+		echo "Removed $desktop"
+		removed=1
+		if command -v update-desktop-database >/dev/null 2>&1; then
+			update-desktop-database "${data_home}/applications" >/dev/null 2>&1 || true
+		fi
+	fi
+
+	local cfg_home="${XDG_CONFIG_HOME:-${HOME}/.config}"
+	cfg_home="${cfg_home%/}"
+	if [ "$removed" -eq 0 ]; then
+		echo "HushRing is not installed in ${install_dir}."
+	else
+		echo "Done. Vaults and config were kept in ${data_home}/hushring and ${cfg_home}/hushring."
+	fi
+}
+
+install_linux() {
+	need_cmd curl
+	require_home
+	local install_dir="${HOME}/.local/bin"
+	local want_gui="$1"
+	local arch
+	arch="$(detect_arch)"
 
 	if [ -z "$want_gui" ]; then
 		if [ -r /dev/tty ] && [ -w /dev/tty ] && ( : >/dev/tty ) 2>/dev/null; then
@@ -129,7 +188,6 @@ install_linux() {
 	fi
 
 	TMPDIR_WORK="$(mktemp -d)"
-	trap 'rm -rf "$TMPDIR_WORK"' EXIT
 
 	sums="${TMPDIR_WORK}/SHA256SUMS.txt"
 	curl -fsSL "${BASE_URL}/SHA256SUMS.txt" -o "$sums"
@@ -146,38 +204,59 @@ install_linux() {
 		verify_checksum "$sums" "$gui_asset" "${TMPDIR_WORK}/${gui_asset}"
 	fi
 
-	mkdir -p "$INSTALL_DIR"
-	install -m 0755 "${TMPDIR_WORK}/${cli_asset}" "${INSTALL_DIR}/hushring"
-	echo "Installed CLI to ${INSTALL_DIR}/hushring"
+	mkdir -p "$install_dir"
+	install -m 0755 "${TMPDIR_WORK}/${cli_asset}" "${install_dir}/hushring"
+	echo "Installed CLI to ${install_dir}/hushring"
 
 	if [ "$want_gui" = "yes" ]; then
-		install -m 0755 "${TMPDIR_WORK}/${gui_asset}" "${INSTALL_DIR}/hushring-gui"
-		echo "Installed GUI to ${INSTALL_DIR}/hushring-gui"
+		install -m 0755 "${TMPDIR_WORK}/${gui_asset}" "${install_dir}/hushring-gui"
+		echo "Installed GUI to ${install_dir}/hushring-gui"
 	fi
 
 	case ":${PATH}:" in
-	*":${INSTALL_DIR}:"*) ;;
+	*":${install_dir}:"*) ;;
 	*)
 		add_to_path_rc
-		export PATH="${INSTALL_DIR}:${PATH}"
+		export PATH="${install_dir}:${PATH}"
 		;;
 	esac
 
 	if [ "$want_gui" = "yes" ]; then
-		"${INSTALL_DIR}/hushring" register-gui
+		"${install_dir}/hushring" register-gui
 	fi
 
 	echo "Done."
 }
 
-need_cmd curl
+mode="install"
+want_gui=""
+for arg in "$@"; do
+	case "$arg" in
+	--gui) want_gui="yes" ;;
+	--no-gui) want_gui="no" ;;
+	--uninstall) mode="uninstall" ;;
+	*)
+		echo "error: unknown option: $arg (use --gui, --no-gui, or --uninstall)" >&2
+		exit 1
+		;;
+	esac
+done
+
+if [ "$mode" = "uninstall" ] && [ -n "$want_gui" ]; then
+	echo "error: --uninstall cannot be combined with --gui or --no-gui" >&2
+	exit 1
+fi
 
 case "$(uname -s)" in
 Linux)
-	install_linux "$@"
+	if [ "$mode" = "uninstall" ]; then
+		uninstall_linux
+	else
+		install_linux "$want_gui"
+	fi
 	;;
 MINGW* | MSYS* | CYGWIN*)
-	install_windows
+	install_windows "$mode"
 	;;
 *)
 	echo "error: unsupported OS: $(uname -s)" >&2

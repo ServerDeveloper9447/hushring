@@ -102,7 +102,32 @@ func (m *mockup) buildRoot() widget.Widget {
 		primitives.Expanded(body),
 	).Background(m.p.bg), m.keyView)
 	m.syncKeys()
-	return m.hov
+	blk := &testBlock{p: m.p}
+	blk.init(blk, m.hov)
+	return blk
+}
+
+type testBlock struct {
+	wrap
+	shown bool
+	p     pal
+}
+
+func (b *testBlock) Draw(ctx widget.Context, cv widget.Canvas) {
+	b.wrap.Draw(ctx, cv)
+	if b.shown || ctx.OverlayManager() == nil {
+		return
+	}
+	b.shown = true
+	dlg := dialog.New(
+		dialog.Title("HushRing"),
+		dialog.Content(primitives.Text("Test GUI. Do not use").FontSize(13).Bold().Color(b.p.txt)),
+		dialog.DismissibleOpt(false),
+		dialog.EscapeToCloseOpt(false),
+		dialog.MaxWidth(360),
+		dialog.PainterOpt(dlgPainter{p: b.p}),
+	)
+	dlg.Show(ctx)
 }
 
 func (m *mockup) buildHdr() widget.Widget {

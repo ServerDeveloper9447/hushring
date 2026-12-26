@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build binaries
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            ext=""
+            gui_ldflags="-s -w"
+            if [ "$os" = "windows" ]; then
+              ext=".exe"
+              gui_ldflags="-s -w -H=windowsgui"
+            fi
+            GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "dist/hushring-${os}-${arch}${ext}" ./cmd/hushring
+            GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="$gui_ldflags" -o "dist/hushring-gui-${os}-${arch}${ext}" ./cmd/hushring-gui
+          done
+
+      - name: Build Windows installers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nsis
+          for arch in amd64 arm64; do
+            cp "dist/hushring-windows-${arch}.exe" dist/hushring.exe
+            cp "dist/hushring-gui-windows-${arch}.exe" dist/hushring-gui.exe
+            makensis -DVERSION="${GITHUB_REF_NAME#v}" -DARCH="$arch" packaging/windows/hushring.nsi
+          done
+          rm -f dist/hushring.exe dist/hushring-gui.exe
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum * > ../SHA256SUMS.txt
+          mv ../SHA256SUMS.txt .
+
+      - name: Upload workflow artifacts
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: hushring-builds
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*

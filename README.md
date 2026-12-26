@@ -2,7 +2,7 @@
 
 HushRing is a local-first secret manager written in Go, which writes the encrypted secrets into per-project SQLite vaults and loads secrets into the process memory via `hush://` protocol references in `.env` files.
 
-> **Status:** Early v1 development has started with some core features: configuration management, cryptography, `.env`/`.hrapply` parsing, OS protocol handling are implemented already. Persistence vaults, unlock management, as well as full CLI and GUI support, are still being developed.
+> **Status:** All core packages in `internal/`, the `hushring` CLI, the GitHub release workflow, and the Linux/Windows installers are implemented. The desktop GUI (`cmd/hushring-gui`) is still a locked test mockup and not yet wired to real vaults. **Right now, the CLI is fully usable.**
 
 ## Features
 
@@ -14,7 +14,7 @@ HushRing is a local-first secret manager written in Go, which writes the encrypt
   - **Slot 2 (`recovery`):** contains an offsite recovery key generated automatically by `init`.
 - **Statically linked binaries:** consists of a CLI called `cmd/hushring` and optionally GUI (`cmd/hushring-gui`) built with `gogpu/ui`.
 
-## Planned CLI Usage
+## CLI Usage
 
 ```sh
 # Create a project vault and print its one-time recovery key
@@ -31,7 +31,7 @@ hushring list coderride prod
 hushring import coderride dev .env
 
 # Apply batch directives atomically (or pass "-" to read from stdin)
-hushring apply coderride changes.hrapply
+hushring apply coderride dev changes.hrapply
 
 # Inject secrets in memory and run your app
 hushring run --env .env -- python app.py
@@ -68,18 +68,19 @@ DELETE "OLD_TOKEN"
 
 ```
 cmd/
-  hushring/       # CLI (stub)
-  hushring-gui/   # Desktop GUI (gogpu/ui)
+  hushring/       # CLI (done)
+  hushring-gui/   # Desktop GUI (gogpu/ui mock)
 internal/
   config/         # JSON & OS paths (done)
   crypto/         # XChaCha20-Poly1305, Argon2id, envelope key slots, Zero (done)
-  envfile/        # .env file parser (done)
-  protocol/       # hush:// parser (done)
-  apply/          # Directive parser (done)
+  envfile/        # .env file parser & circular-ref guard (done)
+  protocol/       # hush:// parser & OS registration (done)
+  apply/          # Directive parser & tx runner (done)
   unlock/         # Keyring/keyfile/env/prompt resolver (done)
   vault/          # SQLite & transactions (done)
 packaging/
-  windows/        # NSIS install script (stub)
+  windows/        # NSIS install script & path.ps1 (done)
+install.sh        # Linux & Windows(Git Bash) installer (done)
 ```
 
 ## How to develop
@@ -105,10 +106,13 @@ The code is released under [GNU Affero General Public License v3.0](LICENSE).
 - Brainstorming edge cases
 - AI has not touched the actual business logic in `internal/` in any way, shape or form. You may fight me on it but remember, a language's syntax and logic stays the same for both human and ai.
 - Find bugs and logic fails in the code
+- .nsi installer file
+- install.sh
 
 ## HI (Human Intelligence) Usage Declaration
 - HI is used to actually create and edit the files and code in `internal/` except the test files
 - create the Readme.md
 - final review, testing and manual approval of each commit
 - fix bugs and logic fails in the code found by AI
+- copying release.yml from my other project and modifying it
 - fighting with the internal urge to use AI

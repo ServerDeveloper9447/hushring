@@ -564,6 +564,9 @@ func main() {
 			}
 			entries, err := envfile.ParseFile(envpath)
 			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("file %s does not exist", envpath)
+				}
 				return err
 			}
 			type ov struct {
@@ -597,6 +600,9 @@ func main() {
 					v, dek, err := unlockVault(cfg, e.Ref.Project)
 					if err != nil {
 						if cfg.FailClosed {
+							if errors.Is(err, os.ErrNotExist) {
+								return fmt.Errorf("project %s does not exist", e.Ref.Project)
+							}
 							return err
 						}
 						fmt.Fprintf(os.Stderr, "warning: could not unlock %s: %v\n", e.Ref.Project, err)

@@ -6,7 +6,10 @@ import (
 	"strings"
 )
 
-const Scheme = "hush"
+const (
+	Scheme = "hush"
+	EnvPlaceholder = "@env"
+)
 
 type Target struct {
 	Project string
@@ -30,7 +33,10 @@ func ParseArg(rawURI string) (Target, error) {
 	if len(parts) > 3 {
 		return Target{}, fmt.Errorf("expected hush://<project>/<env>/<key>, got: %q", rawURI)
 	}
-	for _, p := range parts {
+	for i, p := range parts {
+		if i == 1 && p == EnvPlaceholder {
+			continue
+		}
 		if err := config.ValidateName(p); err != nil {
 			return Target{}, err
 		}

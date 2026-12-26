@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -543,7 +544,7 @@ func main() {
 	}
 
 	runCmd := &cobra.Command{
-		Use:          "run --env <envfile> -- <cmd> [args...]",
+		Use:          "run --env <envfile> [--target <env>] -- <cmd> [args...]",
 		Short:        "Runs given command with envs decrypted and injected into process memory",
 		SilenceUsage: true,
 		Args:         cobra.MinimumNArgs(1),
@@ -551,6 +552,15 @@ func main() {
 			envpath, err := cmd.Flags().GetString("env")
 			if err != nil {
 				return err
+			}
+			target, err := cmd.Flags().GetString("target")
+			if err != nil {
+				return err
+			}
+			if target != "" {
+				if err := config.ValidateName(target); err != nil {
+					return fmt.Errorf("invalid target env: %w", err)
+				}
 			}
 			entries, err := envfile.ParseFile(envpath)
 			if err != nil {
@@ -575,6 +585,8 @@ func main() {
 					envmap[k] = v
 				}
 			}
+			warnDef := false
+			usedTarget := false
 			for _, e := range entries {
 				if !e.IsRef {
 					envmap[e.Name] = e.Raw
@@ -593,16 +605,32 @@ func main() {
 					kv = ov{v: v, dek: dek}
 					vaults[e.Ref.Project] = kv
 				}
-				val, err := kv.v.Get(kv.dek, e.Ref.Env, e.Ref.Key)
+				envName := e.Ref.Env
+				if envName == protocol.EnvPlaceholder {
+					if target != "" {
+						envName = target
+						usedTarget = true
+					} else {
+						envName = cfg.DefaultEnv
+						if !warnDef {
+							fmt.Fprintf(os.Stderr, "using default env %q for @env\n", envName)
+							warnDef = true
+						}
+					}
+				}
+				val, err := kv.v.Get(kv.dek, envName, e.Ref.Key)
 				if err != nil {
 					if cfg.FailClosed {
-						return fmt.Errorf("%s/%s/%s: %w", e.Ref.Project, e.Ref.Env, e.Ref.Key, err)
+						return fmt.Errorf("%s/%s/%s: %w", e.Ref.Project, envName, e.Ref.Key, err)
 					}
-					fmt.Fprintf(os.Stderr, "warning: %s/%s/%s: %v\n", e.Ref.Project, e.Ref.Env, e.Ref.Key, err)
+					fmt.Fprintf(os.Stderr, "warning: %s/%s/%s: %v\n", e.Ref.Project, envName, e.Ref.Key, err)
 					continue
 				}
 				envmap[e.Name] = string(val)
 				crypto.Zero(val)
+			}
+			if target != "" && !usedTarget {
+				fmt.Printf("warning: --target %q passed, but no entry uses @env (no effect)\n", target)
 			}
 			clearingFunc()
 			envs := make([]string, 0, len(envmap))
@@ -626,7 +654,134 @@ func main() {
 	}
 
 	runCmd.Flags().String("env", ".env", "Path to .env file")
+	runCmd.Flags().StringP("target", "t", "", "Vault env to substitute for @env")
 	runCmd.Flags().SetInterspersed(false)
+
+	deleteProjCmd := &cobra.Command{
+		Use:          "delete-project <project>",
+		Short:        "Deletes a project's vault",
+		SilenceUsage: true,
+		Args:         cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := config.ValidateName(args[0]); err != nil {
+				return err
+			}
+			v, err := config.VaultPath(cfg.VaultDir, args[0])
+			if err != nil {
+				return err
+			}
+			f, err := os.Stat(v)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					return fmt.Errorf("project %s does not exist", args[0])
+				}
+				return err
+			}
+			if f.IsDir() {
+				return errors.New("provided project path is a directory")
+			}
+			scn := bufio.NewScanner(os.Stdin)
+			fmt.Printf("This command will delete all envs and keys of %s. Continue? (y/N): ", args[0])
+			if !scn.Scan() {
+				return errors.New("aborted")
+			}
+			input := strings.ToLower(strings.TrimSpace(scn.Text()))
+			switch input {
+			case "", "n", "no":
+				return errors.New("aborted")
+			case "y", "yes":
+				v, err := config.VaultPath(cfg.VaultDir, args[0])
+				if err != nil {
+					return err
+				}
+				if err := os.Remove(v); err != nil {
+					return fmt.Errorf("cannot remove project %s: %w", args[0], err)
+				}
+				fmt.Printf("Project %s removed", args[0])
+				return nil
+			default:
+				return errors.New("invalid option")
+			}
+		},
+	}
+
+	deleteEnvCmd := &cobra.Command{
+		Use:          "delete-env <project> <env>",
+		Short:        "Deletes all the keys of the env of the project",
+		SilenceUsage: true,
+		Args:         cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := config.ValidateName(args[0]); err != nil {
+				return err
+			}
+			if err := config.ValidateName(args[1]); err != nil {
+				return err
+			}
+			v, err := vault.Open(cfg.VaultDir, args[0])
+			if err != nil {
+				return err
+			}
+			defer v.Close()
+			envs, err := v.ListEnvs()
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(envs, args[1]) {
+				return fmt.Errorf("env %s of project %s not found", args[1], args[0])
+			}
+			scn := bufio.NewScanner(os.Stdin)
+			fmt.Printf("This command will delete all keys of %s. Continue? (y/N): ", args[1])
+			if !scn.Scan() {
+				return errors.New("aborted")
+			}
+			input := strings.ToLower(strings.TrimSpace(scn.Text()))
+			switch input {
+			case "", "n", "no":
+				return errors.New("aborted")
+			case "y", "yes":
+				keys, err := v.ListKeys(args[1])
+				if err != nil {
+					return err
+				}
+				err = v.WithTx(func(tx *sql.Tx) error {
+					for _, k := range keys {
+						if err := vault.DeleteTx(tx, args[1], k.Key); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return fmt.Errorf("couldn't delete env: %w", err)
+				}
+				fmt.Printf("Deleted env %s (%d keys) from %s\n", args[1], len(keys), args[0])
+				return nil
+			default:
+				return errors.New("invalid option")
+			}
+		},
+	}
+
+	root.AddGroup(&cobra.Group{
+		ID:    "secrets",
+		Title: "Secret Management Commands: ",
+	}, &cobra.Group{
+		ID:    "prj-mng",
+		Title: "Project Management Commands: ",
+	}, &cobra.Group{
+		ID:    "workflow",
+		Title: "Workflow Commands: ",
+	})
+	addCmd.GroupID = "secrets"
+	updateCmd.GroupID = "secrets"
+	setCmd.GroupID = "secrets"
+	deleteCmd.GroupID = "secrets"
+	initCmd.GroupID = "prj-mng"
+	deleteProjCmd.GroupID = "prj-mng"
+	deleteEnvCmd.GroupID = "prj-mng"
+	importCmd.GroupID = "workflow"
+	applyCmd.GroupID = "workflow"
+	runCmd.GroupID = "workflow"
 
 	cobra.AddTemplateFunc("cleanFlags", func(s string) string {
 		return strings.ReplaceAll(s, "[=true|false]", "")
@@ -637,7 +792,7 @@ func main() {
 		".FlagUsages | trimTrailingWhitespaces",
 		".FlagUsages | trimTrailingWhitespaces | cleanFlags",
 	))
-	root.AddCommand(initCmd, regGuiCmd, listCmd, importCmd, applyCmd, addCmd, updateCmd, setCmd, deleteCmd, runCmd)
+	root.AddCommand(initCmd, regGuiCmd, listCmd, importCmd, applyCmd, addCmd, updateCmd, setCmd, deleteCmd, runCmd, deleteProjCmd, deleteEnvCmd)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}

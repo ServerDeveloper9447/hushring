@@ -207,6 +207,104 @@ func TestCLIEndToEnd(t *testing.T) {
 	if _, _, err := runCLI(t, bin, env, "", "run", "--env", missingRefEnv, "--", testBin, "-test.run=TestHelperProcess"); err == nil {
 		t.Fatal("run with missing ref (fail_closed=true): expected error, got nil")
 	}
+
+	// @env placeholder uses --target when passed, cfg.DefaultEnv ("dev") otherwise,
+	// and never alters pinned refs.
+	if _, stderr, err := runCLI(t, bin, env, "staging-val\n", "add", "demo", "staging", "PLAIN", "--stdin"); err != nil {
+		t.Fatalf("add staging PLAIN: %v\nstderr: %s", err, stderr)
+	}
+	targetEnvFile := filepath.Join(tmp, "target.env")
+	targetEnvContent := strings.Join([]string{
+		"HR_TEST_PINNED=hush://demo/prod/EXTRA",
+		"HR_TEST_DYN=hush://demo/@env/PLAIN",
+		"HUSHRING_TEST_HELPER=1",
+	}, "\n") + "\n"
+	if err := os.WriteFile(targetEnvFile, []byte(targetEnvContent), 0o600); err != nil {
+		t.Fatalf("write target.env: %v", err)
+	}
+
+	out, stderr, err = runCLI(t, bin, env, "", "run", "--env", targetEnvFile, "--target", "staging", "--", testBin, "-test.run=TestHelperProcess")
+	if err != nil {
+		t.Fatalf("run --target staging: %v\nstdout: %s\nstderr: %s", err, out, stderr)
+	}
+	for _, want := range []string{"HR_TEST_PINNED=ok", "HR_TEST_DYN=staging-val"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("run --target staging missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(stderr, "using default env") {
+		t.Fatalf("unexpected default-env notice with --target:\n%s", stderr)
+	}
+
+	out, stderr, err = runCLI(t, bin, env, "", "run", "--env", targetEnvFile, "--", testBin, "-test.run=TestHelperProcess")
+	if err != nil {
+		t.Fatalf("run default @env: %v\nstdout: %s\nstderr: %s", err, out, stderr)
+	}
+	for _, want := range []string{"HR_TEST_PINNED=ok", "HR_TEST_DYN=hello"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("run default @env missing %q:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(stderr, `using default env "dev" for @env`) {
+		t.Fatalf("expected default-env notice in stderr, got:\n%s", stderr)
+	}
+
+	if _, _, err := runCLI(t, bin, env, "", "run", "--env", targetEnvFile, "--target", "../bad", "--", testBin, "-test.run=TestHelperProcess"); err == nil {
+		t.Fatal("run with invalid --target: expected error, got nil")
+	}
+
+	// Passing --target when no entry uses @env prints a warning on stdout.
+	out, stderr, err = runCLI(t, bin, env, "", "run", "--env", runEnvFile, "--target", "dev", "--", testBin, "-test.run=TestHelperProcess")
+	if err != nil {
+		t.Fatalf("run unused --target: %v\nstdout: %s\nstderr: %s", err, out, stderr)
+	}
+	if !strings.Contains(out, "no entry uses @env") {
+		t.Fatalf("expected unused --target warning in stdout, got:\n%s", out)
+	}
+
+	// delete-env aborts on "n", removes only target env on "y", and preserves prod.
+	if _, _, err := runCLI(t, bin, env, "n\n", "delete-env", "demo", "dev"); err == nil {
+		t.Fatal("delete-env with n: expected abort error, got nil")
+	}
+	if _, _, err := runCLI(t, bin, env, "y\n", "delete-env", "demo", "missing"); err == nil {
+		t.Fatal("delete-env missing env: expected error, got nil")
+	}
+	out, stderr, err = runCLI(t, bin, env, "y\n", "delete-env", "demo", "dev")
+	if err != nil {
+		t.Fatalf("delete-env dev: %v\nstdout: %s\nstderr: %s", err, out, stderr)
+	}
+	if !strings.Contains(out, "Deleted env dev") {
+		t.Fatalf("unexpected delete-env output:\n%s", out)
+	}
+	out, stderr, err = runCLI(t, bin, env, "", "list", "demo")
+	if err != nil {
+		t.Fatalf("list after delete-env: %v\nstderr: %s", err, stderr)
+	}
+	if strings.Contains(out, "demo/dev") || !strings.Contains(out, "EXTRA") {
+		t.Fatalf("expected dev removed and prod EXTRA preserved:\n%s", out)
+	}
+
+	// delete-project aborts on "n", deletes the vault file on "y", and errors when missing.
+	demoDB := filepath.Join(vaultDir, "demo.db")
+	if _, _, err := runCLI(t, bin, env, "n\n", "delete-project", "demo"); err == nil {
+		t.Fatal("delete-project with n: expected abort error, got nil")
+	}
+	if _, err := os.Stat(demoDB); err != nil {
+		t.Fatalf("demo.db should still exist after abort: %v", err)
+	}
+	out, stderr, err = runCLI(t, bin, env, "y\n", "delete-project", "demo")
+	if err != nil {
+		t.Fatalf("delete-project demo: %v\nstdout: %s\nstderr: %s", err, out, stderr)
+	}
+	if !strings.Contains(out, "Project demo removed") {
+		t.Fatalf("unexpected delete-project output:\n%s", out)
+	}
+	if _, err := os.Stat(demoDB); !os.IsNotExist(err) {
+		t.Fatalf("expected demo.db to be removed, stat err=%v", err)
+	}
+	if _, _, err := runCLI(t, bin, env, "y\n", "delete-project", "demo"); err == nil {
+		t.Fatal("delete-project missing: expected error, got nil")
+	}
 }
 
 func TestCLIAutoInit(t *testing.T) {

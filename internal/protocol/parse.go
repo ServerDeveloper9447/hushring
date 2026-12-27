@@ -41,7 +41,7 @@ func ParseArg(rawURI string) (Target, error) {
 			return Target{}, err
 		}
 	}
-	t := Target{Project: parts[0]}
+	t := Target{Project: strings.ToLower(parts[0])}
 	if len(parts) >= 2 {
 		t.Env = parts[1]
 	}

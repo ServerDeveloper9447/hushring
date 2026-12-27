@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 )
 
 var (
@@ -65,7 +66,7 @@ func VaultPath(dir, proj string) (string, error) {
 	if err := ValidateName(proj); err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, proj+".db"), nil
+	return filepath.Join(dir, strings.ToLower(proj)+".db"), nil
 }
 
 func DefaultKeyfilePath() (string, error) {

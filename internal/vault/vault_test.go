@@ -122,6 +122,41 @@ func TestInitOpenGetSlot(t *testing.T) {
 	}
 }
 
+func TestOpenPath(t *testing.T) {
+	dir := t.TempDir()
+	v, _ := newTestVault(t, dir, "src")
+	v.Close()
+
+	bakPath := filepath.Join(t.TempDir(), "src.bak")
+	data, err := os.ReadFile(filepath.Join(dir, "src.db"))
+	if err != nil {
+		t.Fatalf("read src.db: %v", err)
+	}
+	if err := os.WriteFile(bakPath, data, 0o600); err != nil {
+		t.Fatalf("write src.bak: %v", err)
+	}
+
+	bv, err := OpenPath(bakPath)
+	if err != nil {
+		t.Fatalf("OpenPath valid backup: %v", err)
+	}
+	bv.Close()
+
+	if _, err := OpenPath(filepath.Join(dir, "nope.bak")); err == nil {
+		t.Fatal("OpenPath missing: expected error, got nil")
+	}
+	if _, err := OpenPath(dir); err == nil {
+		t.Fatal("OpenPath directory: expected error, got nil")
+	}
+	notDB := filepath.Join(t.TempDir(), "bad.bak")
+	if err := os.WriteFile(notDB, []byte("not a sqlite database"), 0o600); err != nil {
+		t.Fatalf("write bad.bak: %v", err)
+	}
+	if _, err := OpenPath(notDB); err == nil {
+		t.Fatal("OpenPath non-sqlite: expected error, got nil")
+	}
+}
+
 func TestListProjects(t *testing.T) {
 	missingDir := filepath.Join(t.TempDir(), "does-not-exist")
 	got, err := ListProjects(missingDir)
@@ -133,7 +168,7 @@ func TestListProjects(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	files := []string{"a.db", "a.1.db", "zeta.db", ".db", "notes.txt", "a.db-journal"}
+	files := []string{"a.db", "a.1.db", "Cap.db", "Mixed.DB", "zeta.db", ".db", "notes.txt", "a.db-journal"}
 	for _, name := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
 			t.Fatalf("write %s: %v", name, err)
@@ -147,7 +182,7 @@ func TestListProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProjects: %v", err)
 	}
-	want := []string{"a", "a.1", "zeta"}
+	want := []string{"a", "a.1", "cap", "mixed", "zeta"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

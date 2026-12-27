@@ -29,7 +29,11 @@ hushring delete hushring prod OLD_TOKEN
 hushring list hushring prod
 
 # Import plaintext .env (refuses files containing unescaped hush:// references)
-hushring import hushring dev .env
+hushring import-env hushring dev .env
+
+# Export an encrypted project backup (.bak) and restore it with its recovery key
+hushring export hushring [export_dir]
+hushring import hushring.bak
 
 # Apply batch directives atomically (or pass "-" to read from stdin)
 hushring apply hushring dev changes.hrapply

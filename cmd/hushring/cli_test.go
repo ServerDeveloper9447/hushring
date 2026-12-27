@@ -2,8 +2,12 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"hushring/v1/internal/config"
+	"hushring/v1/internal/crypto"
+	"hushring/v1/internal/vault"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -142,20 +146,20 @@ func TestCLIEndToEnd(t *testing.T) {
 		t.Fatalf("expected %s to be deleted, stat err=%v", applyFile, err)
 	}
 
-	// import rejects unescaped hush:// refs and imports clean .env files.
+	// import-env rejects unescaped hush:// refs and imports clean .env files.
 	badEnv := filepath.Join(tmp, "bad.env")
 	if err := os.WriteFile(badEnv, []byte("A=hush://demo/prod/NEW\n"), 0o600); err != nil {
 		t.Fatalf("write bad.env: %v", err)
 	}
-	if _, _, err := runCLI(t, bin, env, "y\n", "import", "demo", "dev", badEnv); err == nil {
-		t.Fatal("import with hush:// ref: expected error, got nil")
+	if _, _, err := runCLI(t, bin, env, "y\n", "import-env", "demo", "dev", badEnv); err == nil {
+		t.Fatal("import-env with hush:// ref: expected error, got nil")
 	}
 	goodEnv := filepath.Join(tmp, "good.env")
 	if err := os.WriteFile(goodEnv, []byte("PLAIN=hello\nESC=\\hush://literal\n"), 0o600); err != nil {
 		t.Fatalf("write good.env: %v", err)
 	}
-	if _, stderr, err := runCLI(t, bin, env, "y\n", "import", "demo", "dev", goodEnv); err != nil {
-		t.Fatalf("import good.env: %v\nstderr: %s", err, stderr)
+	if _, stderr, err := runCLI(t, bin, env, "y\n", "import-env", "demo", "dev", goodEnv); err != nil {
+		t.Fatalf("import-env good.env: %v\nstderr: %s", err, stderr)
 	}
 
 	// delete removes an existing key and fails on the second attempt.
@@ -262,6 +266,79 @@ func TestCLIEndToEnd(t *testing.T) {
 		t.Fatalf("expected unused --target warning in stdout, got:\n%s", out)
 	}
 
+	// export writes demo.bak to "." (1 arg) and to an explicit directory (2 args),
+	// checks size/hash, refuses to overwrite differing backups without --force,
+	// and keeps 0600 mode on Unix.
+	defaultExpDir := filepath.Join(tmp, "exp-default")
+	if err := os.MkdirAll(defaultExpDir, 0o700); err != nil {
+		t.Fatalf("mkdir exp-default: %v", err)
+	}
+	expCmd := exec.Command(bin, "export", "demo")
+	expCmd.Env = env
+	expCmd.Dir = defaultExpDir
+	if expOut, err := expCmd.CombinedOutput(); err != nil {
+		t.Fatalf("export default dir: %v\n%s", err, expOut)
+	}
+	defaultBak := filepath.Join(defaultExpDir, "demo.bak")
+	bakInfo, err := os.Stat(defaultBak)
+	if err != nil {
+		t.Fatalf("expected %s to exist: %v", defaultBak, err)
+	}
+	if runtime.GOOS != "windows" && bakInfo.Mode().Perm() != 0o600 {
+		t.Fatalf("backup mode = %04o, want 0600", bakInfo.Mode().Perm())
+	}
+
+	expDir := filepath.Join(tmp, "exp")
+	if err := os.MkdirAll(expDir, 0o700); err != nil {
+		t.Fatalf("mkdir exp: %v", err)
+	}
+	if _, stderr, err := runCLI(t, bin, env, "", "export", "demo", expDir); err != nil {
+		t.Fatalf("export explicit dir: %v\nstderr: %s", err, stderr)
+	}
+	expBak := filepath.Join(expDir, "demo.bak")
+	out, stderr, err = runCLI(t, bin, env, "", "export", "demo", expDir)
+	if err != nil {
+		t.Fatalf("repeat export: %v\nstdout: %s\nstderr: %s", err, out, stderr)
+	}
+	if !strings.Contains(out, "already up to date") {
+		t.Fatalf("expected already up to date on repeat export, got:\n%s", out)
+	}
+
+	if _, _, err := runCLI(t, bin, env, "", "export", "missing-proj", expDir); err == nil {
+		t.Fatal("export missing project: expected error, got nil")
+	}
+	if _, _, err := runCLI(t, bin, env, "", "export", "demo", goodEnv); err == nil {
+		t.Fatal("export non-directory path: expected error, got nil")
+	}
+
+	if _, stderr, err := runCLI(t, bin, env, "changed\n", "set", "demo", "prod", "FLAG", "--stdin"); err != nil {
+		t.Fatalf("set FLAG before re-export: %v\nstderr: %s", err, stderr)
+	}
+	if _, _, err := runCLI(t, bin, env, "", "export", "demo", expDir); err == nil {
+		t.Fatal("export differing backup without --force: expected error, got nil")
+	}
+	if _, stderr, err := runCLI(t, bin, env, "", "export", "demo", expDir, "--force"); err != nil {
+		t.Fatalf("export --force: %v\nstderr: %s", err, stderr)
+	}
+
+	// import backup validation and abort guards. (Post-confirmation recovery-key
+	// prompt uses term.ReadPassword, which requires a real TTY.)
+	if _, stderr, err := runCLI(t, bin, env, "", "import", filepath.Join(tmp, "nope.bak")); err == nil || !strings.Contains(stderr, "cannot find") {
+		t.Fatalf("import missing backup: err=%v stderr=%q", err, stderr)
+	}
+	if _, stderr, err := runCLI(t, bin, env, "", "import", expDir); err == nil || !strings.Contains(stderr, "backup path is a directory") {
+		t.Fatalf("import directory: err=%v stderr=%q", err, stderr)
+	}
+	if _, stderr, err := runCLI(t, bin, env, "", "import", goodEnv); err == nil || !strings.Contains(stderr, "must end in .bak") {
+		t.Fatalf("import non-.bak file: err=%v stderr=%q", err, stderr)
+	}
+	if _, stderr, err := runCLI(t, bin, env, "n\n", "import", expBak); err == nil || !strings.Contains(stderr, "already exists") {
+		t.Fatalf("import existing project without --force: err=%v stderr=%q", err, stderr)
+	}
+	if out, stderr, err := runCLI(t, bin, env, "n\n", "import", expBak, "--force"); err == nil || !strings.Contains(stderr, "aborted") || !strings.Contains(out, "Keys for ") || !strings.Contains(out, "EXTRA") {
+		t.Fatalf("import --force aborted with n: err=%v stdout=%q stderr=%q", err, out, stderr)
+	}
+
 	// delete-env aborts on "n", removes only target env on "y", and preserves prod.
 	if _, _, err := runCLI(t, bin, env, "n\n", "delete-env", "demo", "dev"); err == nil {
 		t.Fatal("delete-env with n: expected abort error, got nil")
@@ -343,5 +420,178 @@ func TestCLIAutoInit(t *testing.T) {
 	}
 	if _, stderr, err := runCLI(t, bin, env, "val\n", "add", "autoproj", "dev", "K", "--stdin"); err != nil {
 		t.Fatalf("add after auto init: %v\nstderr: %s", err, stderr)
+	}
+}
+
+func TestImportBackup(t *testing.T) {
+	tmp := t.TempDir()
+	cfgHome := filepath.Join(tmp, "cfg")
+	dataHome := filepath.Join(tmp, "data")
+	vaultDir := filepath.Join(tmp, "vaults")
+
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+	t.Setenv("APPDATA", cfgHome)
+	t.Setenv("XDG_DATA_HOME", dataHome)
+	t.Setenv("HUSHRING_MASTER_KEY", "test-master-key")
+
+	cfg := config.Config{
+		UnlockMode:   config.UnlockModeEnv,
+		MasterKeyEnv: "HUSHRING_MASTER_KEY",
+		DefaultEnv:   "dev",
+		FailClosed:   true,
+		VaultDir:     vaultDir,
+	}
+
+	srcV, srcDEK, recKey, commit, _, err := createVault(cfg, "demo", true)
+	if err != nil {
+		t.Fatalf("createVault demo: %v", err)
+	}
+	commit()
+	if err := srcV.Set(srcDEK, "prod", "API_KEY", []byte("orig-val")); err != nil {
+		t.Fatalf("set prod/API_KEY: %v", err)
+	}
+	if err := srcV.Set(srcDEK, "dev", "DEBUG", []byte("true")); err != nil {
+		t.Fatalf("set dev/DEBUG: %v", err)
+	}
+	crypto.Zero(srcDEK)
+	srcV.Close()
+
+	rawBak, err := os.ReadFile(filepath.Join(vaultDir, "demo.db"))
+	if err != nil {
+		t.Fatalf("read demo.db: %v", err)
+	}
+	bakPath := filepath.Join(tmp, "restored.bak")
+	if err := os.WriteFile(bakPath, rawBak, 0o600); err != nil {
+		t.Fatalf("write restored.bak: %v", err)
+	}
+
+	bakV, err := vault.OpenPath(bakPath)
+	if err != nil {
+		t.Fatalf("OpenPath: %v", err)
+	}
+	defer bakV.Close()
+
+	envs, err := bakV.ListEnvs()
+	if err != nil {
+		t.Fatalf("ListEnvs: %v", err)
+	}
+	keysByEnv := make(map[string][]vault.SecretEntry, len(envs))
+	for _, e := range envs {
+		keys, err := bakV.ListKeys(e)
+		if err != nil {
+			t.Fatalf("ListKeys(%s): %v", e, err)
+		}
+		keysByEnv[e] = keys
+	}
+
+	// Wrong recovery key fails without creating a vault.
+	if _, _, err := importBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte("wrong-key")); err == nil {
+		t.Fatal("importBackup with wrong recovery key: expected error, got nil")
+	}
+	restoredDB := filepath.Join(vaultDir, "restored.db")
+	if _, err := os.Stat(restoredDB); !os.IsNotExist(err) {
+		t.Fatalf("restored.db should not exist after wrong key, stat err=%v", err)
+	}
+
+	// Fresh import creates a new vault with a new recovery key and copies secrets.
+	count, newRec, err := importBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte(recKey))
+	if err != nil {
+		t.Fatalf("importBackup fresh: %v", err)
+	}
+	if count != 2 || newRec == "" || newRec == recKey {
+		t.Fatalf("importBackup fresh: count=%d newRec=%q", count, newRec)
+	}
+	dv, dstDEK, err := unlockVault(cfg, "restored")
+	if err != nil {
+		t.Fatalf("unlockVault restored: %v", err)
+	}
+	if got, err := dv.Get(dstDEK, "prod", "API_KEY"); err != nil || string(got) != "orig-val" {
+		t.Fatalf("restored prod/API_KEY = %q (%v), want orig-val", got, err)
+	}
+	if got, err := dv.Get(dstDEK, "dev", "DEBUG"); err != nil || string(got) != "true" {
+		t.Fatalf("restored dev/DEBUG = %q (%v), want true", got, err)
+	}
+
+	// Overwrite import updates matching keys and keeps unrelated local keys.
+	if err := dv.Set(dstDEK, "prod", "API_KEY", []byte("local-val")); err != nil {
+		t.Fatalf("set local API_KEY: %v", err)
+	}
+	if err := dv.Set(dstDEK, "prod", "KEEP", []byte("keep-me")); err != nil {
+		t.Fatalf("set local KEEP: %v", err)
+	}
+	crypto.Zero(dstDEK)
+	dv.Close()
+
+	count, _, err = importBackup(cfg, bakV, "restored", true, envs, keysByEnv, []byte(recKey))
+	if err != nil {
+		t.Fatalf("importBackup overwrite: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("importBackup overwrite: count=%d, want 2", count)
+	}
+	dv, dstDEK, err = unlockVault(cfg, "restored")
+	if err != nil {
+		t.Fatalf("unlockVault after overwrite: %v", err)
+	}
+	defer func() {
+		crypto.Zero(dstDEK)
+		dv.Close()
+	}()
+	if got, err := dv.Get(dstDEK, "prod", "API_KEY"); err != nil || string(got) != "orig-val" {
+		t.Fatalf("overwritten prod/API_KEY = %q (%v), want orig-val", got, err)
+	}
+	if got, err := dv.Get(dstDEK, "prod", "KEEP"); err != nil || string(got) != "keep-me" {
+		t.Fatalf("preserved prod/KEEP = %q (%v), want keep-me", got, err)
+	}
+
+	// Failed fresh import rolls back vault, keyfile, and skips writing config.json.
+	if runtime.GOOS == "linux" {
+		freshCfgHome := filepath.Join(tmp, "fresh-cfg")
+		freshDataHome := filepath.Join(tmp, "fresh-data")
+		freshVaultDir := filepath.Join(tmp, "fresh-vaults")
+		t.Setenv("XDG_CONFIG_HOME", freshCfgHome)
+		t.Setenv("XDG_DATA_HOME", freshDataHome)
+		t.Setenv("XDG_RUNTIME_DIR", filepath.Join(tmp, "runtime"))
+		t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(tmp, "no-dbus.sock"))
+		t.Setenv("HUSHRING_MASTER_KEY", "")
+
+		badBak := filepath.Join(tmp, "corrupt.bak")
+		if err := os.WriteFile(badBak, rawBak, 0o600); err != nil {
+			t.Fatalf("write corrupt.bak: %v", err)
+		}
+		db, err := sql.Open("sqlite", badBak)
+		if err != nil {
+			t.Fatalf("sql.Open corrupt.bak: %v", err)
+		}
+		if _, err := db.Exec(`UPDATE secrets SET ciphertext = X'00010203' WHERE env = 'prod' AND key = 'API_KEY'`); err != nil {
+			db.Close()
+			t.Fatalf("corrupt ciphertext: %v", err)
+		}
+		db.Close()
+
+		badV, err := vault.OpenPath(badBak)
+		if err != nil {
+			t.Fatalf("OpenPath corrupt.bak: %v", err)
+		}
+		defer badV.Close()
+
+		autoCfg := config.Config{
+			UnlockMode: config.UnlockModeAuto,
+			DefaultEnv: "dev",
+			FailClosed: true,
+			VaultDir:   freshVaultDir,
+		}
+		if _, _, err := importBackup(autoCfg, badV, "failproj", false, envs, keysByEnv, []byte(recKey)); err == nil {
+			t.Fatal("importBackup with corrupt secret: expected error, got nil")
+		}
+		for _, p := range []string{
+			filepath.Join(freshVaultDir, "failproj.db"),
+			filepath.Join(freshCfgHome, "hushring", "master.key"),
+			filepath.Join(freshCfgHome, "hushring", "config.json"),
+		} {
+			if _, err := os.Stat(p); !os.IsNotExist(err) {
+				t.Fatalf("expected %s not to exist after rollback, stat err=%v", p, err)
+			}
+		}
 	}
 }

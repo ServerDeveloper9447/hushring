@@ -7,6 +7,7 @@ import (
 	"hushring/v1/internal/config"
 	"hushring/v1/internal/crypto"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -121,7 +122,7 @@ func Init(dir, project string, dailyKey, recoveryKey []byte) (*Vault, bool, erro
 	flag = false
 	return &Vault{
 		db:   db,
-		proj: project,
+		proj: strings.ToLower(project),
 		path: path,
 	}, true, nil
 }
@@ -131,6 +132,15 @@ func Open(dir, project string) (*Vault, error) {
 	if err != nil {
 		return nil, err
 	}
+	v, err := OpenPath(path)
+	if err != nil {
+		return nil, err
+	}
+	v.proj = strings.ToLower(project)
+	return v, nil
+}
+
+func OpenPath(path string) (*Vault, error) {
 	f, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -161,7 +171,7 @@ func Open(dir, project string) (*Vault, error) {
 
 	return &Vault{
 		db:   db,
-		proj: project,
+		proj: strings.ToLower(filepath.Base(path)),
 		path: path,
 	}, nil
 }
@@ -204,7 +214,7 @@ func ListProjects(dir string) ([]string, error) {
 	var projs []string
 	for _, e := range ets {
 		if !e.IsDir() {
-			n, ok := strings.CutSuffix(e.Name(), ".db")
+			n, ok := strings.CutSuffix(strings.ToLower(e.Name()), ".db")
 			if !ok || n == "" {
 				continue
 			}

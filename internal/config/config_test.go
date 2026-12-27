@@ -36,9 +36,9 @@ func TestVaultPath(t *testing.T) {
 		t.Fatalf("VaultDir: got %q, want %q", dir, wantDir)
 	}
 
-	p, err := VaultPath(tmp, "demo")
+	p, err := VaultPath(tmp, "DeMo")
 	if err != nil {
-		t.Fatalf("VaultPath(demo): %v", err)
+		t.Fatalf("VaultPath(DeMo): %v", err)
 	}
 	want := filepath.Join(tmp, "demo.db")
 	if p != want {

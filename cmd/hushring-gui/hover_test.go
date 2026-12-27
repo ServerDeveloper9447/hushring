@@ -45,7 +45,7 @@ type stubClip struct {
 	err error
 }
 
-func (c *stubClip) ClipboardRead() (string, error)   { return c.txt, c.err }
+func (c *stubClip) ClipboardRead() (string, error) { return c.txt, c.err }
 func (c *stubClip) ClipboardWrite(text string) error {
 	if c.err != nil {
 		return c.err

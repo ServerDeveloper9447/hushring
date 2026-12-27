@@ -3,6 +3,7 @@ module hushring/v1
 go 1.27.0
 
 require (
+	github.com/fatih/color v1.19.0
 	github.com/gogpu/gg v0.52.14
 	github.com/gogpu/gogpu v0.56.5
 	github.com/gogpu/ui v0.1.59
@@ -27,6 +28,7 @@ require (
 	github.com/gogpu/wgpu v0.35.14 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect

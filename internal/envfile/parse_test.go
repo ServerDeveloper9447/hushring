@@ -57,6 +57,85 @@ func TestParseReaderAndGuard(t *testing.T) {
 	}
 }
 
+func TestParseReaderComments(t *testing.T) {
+	input := strings.Join([]string{
+		"   # indented comment",
+		`REF_COMMENT=hush://hushring/@env/API_KEY # dynamic env`,
+		`QUOTED_HASH="a # b" # trailing comment`,
+		`NO_SPACE=abc#123`,
+		`COLOR=#ff0000`,
+		`EMPTY_COMMENT= # note`,
+		`APOSTROPHE=it's fine # note`,
+		`ESC_BS="C:\\dir\\" # win path`,
+		`ESC_QUOTE="a\"#b" # escaped quote`,
+		`SINGLE_BS='abc\' # single literal bs`,
+	}, "\n")
+
+	entries, err := ParseReader(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("ParseReader: %v", err)
+	}
+	if len(entries) != 9 {
+		t.Fatalf("expected 9 entries, got %d: %+v", len(entries), entries)
+	}
+
+	if !entries[0].IsRef || entries[0].Ref.Project != "hushring" || entries[0].Ref.Env != "@env" || entries[0].Ref.Key != "API_KEY" {
+		t.Errorf("REF_COMMENT parsed wrong: %+v", entries[0])
+	}
+	wants := []struct {
+		idx  int
+		name string
+		raw  string
+	}{
+		{1, "QUOTED_HASH", "a # b"},
+		{2, "NO_SPACE", "abc#123"},
+		{3, "COLOR", "#ff0000"},
+		{4, "EMPTY_COMMENT", ""},
+		{5, "APOSTROPHE", "it's fine"},
+		{6, "ESC_BS", `C:\\dir\\`},
+		{7, "ESC_QUOTE", `a\"#b`},
+		{8, "SINGLE_BS", `abc\`},
+	}
+	for _, w := range wants {
+		if entries[w.idx].Name != w.name || entries[w.idx].Raw != w.raw {
+			t.Errorf("%s = (%q, %q), want (%q, %q)", w.name, entries[w.idx].Name, entries[w.idx].Raw, w.name, w.raw)
+		}
+	}
+}
+
+func TestParseReaderExport(t *testing.T) {
+	input := strings.Join([]string{
+		"export FOO=bar",
+		"export\tBAZ=qux",
+		"export   MULTI=ok # note",
+		"export=val",
+		"export_mode=true",
+	}, "\n")
+
+	entries, err := ParseReader(strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("ParseReader: %v", err)
+	}
+	wants := []struct {
+		name string
+		raw  string
+	}{
+		{"FOO", "bar"},
+		{"BAZ", "qux"},
+		{"MULTI", "ok"},
+		{"export", "val"},
+		{"export_mode", "true"},
+	}
+	if len(entries) != len(wants) {
+		t.Fatalf("expected %d entries, got %d: %+v", len(wants), len(entries), entries)
+	}
+	for i, w := range wants {
+		if entries[i].Name != w.name || entries[i].Raw != w.raw {
+			t.Errorf("entry %d = (%q, %q), want (%q, %q)", i, entries[i].Name, entries[i].Raw, w.name, w.raw)
+		}
+	}
+}
+
 func TestParseReaderErrors(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -65,6 +144,7 @@ func TestParseReaderErrors(t *testing.T) {
 	}{
 		{"missing equals", "NOEQUALS", "missing '='"},
 		{"empty key", "=secret", "empty key"},
+		{"invalid key", "FOO BAR=baz", "invalid name"},
 		{"short ref", "K=hush://proj/env", "expected hush://"},
 		{"bad ref name", "K=hush://../env/key", "line 1:"},
 	}

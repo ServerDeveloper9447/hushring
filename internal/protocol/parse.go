@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	Scheme = "hush"
+	Scheme         = "hush"
 	EnvPlaceholder = "@env"
 )
 

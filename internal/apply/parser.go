@@ -88,8 +88,9 @@ func parseLine(line string) (Directive, error) {
 	if err != nil {
 		return Directive{}, fmt.Errorf("value: %w", err)
 	}
-	if strings.TrimSpace(rest) != "" {
-		return Directive{}, fmt.Errorf("unexpected trailing text %q", strings.TrimSpace(rest))
+	rest = strings.TrimSpace(rest)
+	if rest != "" && rest[0] != '#' {
+		return Directive{}, fmt.Errorf("unexpected trailing text %q", rest)
 	}
 	return Directive{Command: cmd, Key: key, Value: val}, nil
 }

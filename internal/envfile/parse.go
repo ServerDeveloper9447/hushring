@@ -3,6 +3,7 @@ package envfile
 import (
 	"bufio"
 	"fmt"
+	"hushring/v1/internal/config"
 	"hushring/v1/internal/protocol"
 	"io"
 	"os"
@@ -36,15 +37,45 @@ func unquoteOuter(s string) string {
 	return s
 }
 
+func stripComments(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "#") {
+		return ""
+	}
+	var quote byte
+	var esc bool
+	for i := range len(s) {
+		c := s[i]
+		if quote != 0 {
+			if esc {
+				esc = false
+			} else if c == '\\' && quote == '"' {
+				esc = true
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if (c == '"' || c == '\'') && (i == 0 || s[i-1] == '=' || s[i-1] == ' ' || s[i-1] == '\t') {
+			quote = c
+			continue
+		}
+		if c == '#' && (s[i-1] == ' ' || s[i-1] == '\t') {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return s
+}
+
 func ParseReader(r io.Reader) ([]Entry, error) {
 	scn := bufio.NewScanner(r)
 	scn.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	lines := 0
 	entries := []Entry{}
 	for scn.Scan() {
-		line := strings.TrimSpace(scn.Text())
+		line := stripComments(scn.Text())
 		lines++
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" {
 			continue
 		}
 		k, v, ok := strings.Cut(line, "=")
@@ -52,8 +83,17 @@ func ParseReader(r io.Reader) ([]Entry, error) {
 			return nil, fmt.Errorf("line %d missing '='", lines)
 		}
 		k = strings.TrimSpace(k)
+		if strings.HasPrefix(k, "export") {
+			rest := k[len("export"):]
+			if len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
+				k = strings.TrimSpace(rest)
+			}
+		}
 		if k == "" {
 			return nil, fmt.Errorf("line %d: empty key", lines)
+		}
+		if err := config.ValidateName(k); err != nil {
+			return nil, fmt.Errorf("line %d (%q): %w", lines, k, err)
 		}
 		v = unquoteOuter(strings.TrimSpace(v))
 		entry := Entry{

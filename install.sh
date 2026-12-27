@@ -20,6 +20,16 @@ require_home() {
 	HOME="${HOME%/}"
 }
 
+resolve_data_home() {
+	local dh="${XDG_DATA_HOME:-${HOME}/.local/share}"
+	dh="${dh%/}"
+	if [ -z "$dh" ] || [ "$dh" = "/" ]; then
+		echo "error: invalid XDG_DATA_HOME; refusing to modify /" >&2
+		exit 1
+	fi
+	printf '%s\n' "$dh"
+}
+
 need_cmd() {
 	if ! command -v "$1" >/dev/null 2>&1; then
 		echo "error: '$1' is required but not installed" >&2
@@ -131,12 +141,8 @@ install_windows() {
 uninstall_linux() {
 	require_home
 	local install_dir="${HOME}/.local/bin"
-	local data_home="${XDG_DATA_HOME:-${HOME}/.local/share}"
-	data_home="${data_home%/}"
-	if [ -z "$data_home" ] || [ "$data_home" = "/" ]; then
-		echo "error: invalid XDG_DATA_HOME; refusing to modify /" >&2
-		exit 1
-	fi
+	local data_home
+	data_home="$(resolve_data_home)"
 
 	local removed=0
 	for bin in "${install_dir}/hushring" "${install_dir}/hushring-gui"; do
@@ -157,6 +163,15 @@ uninstall_linux() {
 		fi
 	fi
 
+	for doc in LICENSE THIRD_PARTY_NOTICES.txt; do
+		local doc_path="${data_home}/hushring/${doc}"
+		if [ -e "$doc_path" ] || [ -L "$doc_path" ]; then
+			rm -f -- "$doc_path"
+			echo "Removed $doc_path"
+			removed=1
+		fi
+	done
+
 	local cfg_home="${XDG_CONFIG_HOME:-${HOME}/.config}"
 	cfg_home="${cfg_home%/}"
 	if [ "$removed" -eq 0 ]; then
@@ -170,6 +185,8 @@ install_linux() {
 	need_cmd curl
 	require_home
 	local install_dir="${HOME}/.local/bin"
+	local data_home
+	data_home="$(resolve_data_home)"
 	local want_gui="$1"
 	local arch
 	arch="$(detect_arch)"
@@ -204,7 +221,12 @@ install_linux() {
 		verify_checksum "$sums" "$gui_asset" "${TMPDIR_WORK}/${gui_asset}"
 	fi
 
-	mkdir -p "$install_dir"
+	for doc in LICENSE THIRD_PARTY_NOTICES.txt; do
+		curl -fsSL "${BASE_URL}/${doc}" -o "${TMPDIR_WORK}/${doc}"
+		verify_checksum "$sums" "$doc" "${TMPDIR_WORK}/${doc}"
+	done
+
+	mkdir -p "$install_dir" "${data_home}/hushring"
 	install -m 0755 "${TMPDIR_WORK}/${cli_asset}" "${install_dir}/hushring"
 	echo "Installed CLI to ${install_dir}/hushring"
 
@@ -212,6 +234,11 @@ install_linux() {
 		install -m 0755 "${TMPDIR_WORK}/${gui_asset}" "${install_dir}/hushring-gui"
 		echo "Installed GUI to ${install_dir}/hushring-gui"
 	fi
+
+	for doc in LICENSE THIRD_PARTY_NOTICES.txt; do
+		install -m 0644 "${TMPDIR_WORK}/${doc}" "${data_home}/hushring/${doc}"
+	done
+	echo "Installed license files to ${data_home}/hushring/"
 
 	case ":${PATH}:" in
 	*":${install_dir}:"*) ;;

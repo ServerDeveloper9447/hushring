@@ -43,13 +43,16 @@ jobs:
             GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="$gui_ldflags" -o "dist/hushring-gui-${os}-${arch}${ext}" ./cmd/hushring-gui
           done
 
+      - name: Copy installer and license files
+        run: cp install.sh LICENSE THIRD_PARTY_NOTICES.txt dist/
+
       - name: Build Windows installers
         run: |
           sudo apt-get update
           sudo apt-get install -y nsis
           for arch in amd64 arm64; do
-            cp "dist/hushring-windows-${arch}.exe" dist/hushring.exe
-            cp "dist/hushring-gui-windows-${arch}.exe" dist/hushring-gui.exe
+            mv "dist/hushring-windows-${arch}.exe" dist/hushring.exe
+            mv "dist/hushring-gui-windows-${arch}.exe" dist/hushring-gui.exe
             makensis -DVERSION="${GITHUB_REF_NAME#v}" -DARCH="$arch" packaging/windows/hushring.nsi
           done
           rm -f dist/hushring.exe dist/hushring-gui.exe

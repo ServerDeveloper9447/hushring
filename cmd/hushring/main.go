@@ -23,11 +23,20 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 	"github.com/zalando/go-keyring"
 )
 
 const VERSION = "1.0.0"
+
+var (
+	boldWhite  = color.New(color.FgWhite, color.Bold).SprintFunc()
+	boldRedf   = color.New(color.FgRed, color.Bold).PrintfFunc()
+	boldGreen  = color.New(color.FgGreen, color.Bold).SprintFunc()
+	boldGreenf = color.New(color.FgGreen, color.Bold).PrintfFunc()
+	italic     = color.New(color.Italic).SprintFunc()
+)
 
 func unlockVault(cfg config.Config, proj string) (*vault.Vault, []byte, error) {
 	ok := false
@@ -101,7 +110,7 @@ func main() {
 	}
 	root := &cobra.Command{
 		Use:          "hushring",
-		Short:        "HushRing CLI for managing secrets",
+		Short:        boldWhite("HushRing CLI for managing secrets"),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ver, err := cmd.Flags().GetBool("version")
@@ -272,7 +281,7 @@ func main() {
 				}
 			}
 
-			fmt.Printf("Initialized vault for %q at %s\n", proj, vaultPath)
+			boldGreenf("Initialized vault for %q at %s\n", proj, vaultPath)
 			if note != "" {
 				fmt.Println(note)
 			}
@@ -295,7 +304,7 @@ func main() {
 				if err := protocol.Register(guipath); err != nil {
 					return fmt.Errorf("couldn't register hush:// handler: %w", err)
 				}
-				fmt.Println("hush:// handler registered successfully")
+				boldGreenf("hush:// handler registered successfully\n")
 				return nil
 			} else {
 				return errors.New("cannot find hushring-gui on path")
@@ -396,12 +405,7 @@ func main() {
 			if err := envfile.CheckNoRefs(entries); err != nil {
 				return err
 			}
-			for _, e := range entries {
-				if err := config.ValidateName(e.Name); err != nil {
-					return fmt.Errorf("line %d (%q): %w", e.Line, e.Name, err)
-				}
-			}
-			fmt.Printf("This will overwrite any existing keys for %s/%s (if any. Safe to run first time). Continue? [y/N]: ", args[0], args[1])
+			boldRedf("This will overwrite any existing keys for %s/%s (if any. Safe to run first time). Continue? [y/N]: ", args[0], args[1])
 			if !scn.Scan() {
 				return errors.New("aborted")
 			}
@@ -427,7 +431,7 @@ func main() {
 				if err != nil {
 					return err
 				}
-				fmt.Printf("Imported %d keys into %s/%s\n", len(entries), args[0], args[1])
+				boldGreenf("Imported %d keys into %s/%s\n", len(entries), args[0], args[1])
 				return nil
 			default:
 				return errors.New("invalid option")
@@ -531,7 +535,7 @@ func main() {
 				if err := fn(v, dek, args[1], args[2], secret); err != nil {
 					return err
 				}
-				fmt.Printf("%s %s in %s/%s\n", verb, args[2], args[0], args[1])
+				fmt.Fprintf(color.Output, "%s %s in %s/%s\n", verb, args[2], args[0], args[1])
 				return nil
 			},
 		}
@@ -539,9 +543,9 @@ func main() {
 		return c
 	}
 
-	addCmd := crudCmds("add", "Added", (*vault.Vault).Add)
-	updateCmd := crudCmds("update", "Updated", (*vault.Vault).Update)
-	setCmd := crudCmds("set", "Set", (*vault.Vault).Set)
+	addCmd := crudCmds("add", boldGreen("Added"), (*vault.Vault).Add)
+	updateCmd := crudCmds("update", boldGreen("Updated"), (*vault.Vault).Update)
+	setCmd := crudCmds("set", boldGreen("Set"), (*vault.Vault).Set)
 
 	deleteCmd := &cobra.Command{
 		Use:          "delete <project> <env> <key>",
@@ -567,7 +571,7 @@ func main() {
 			if err := v.Delete(args[1], args[2]); err != nil {
 				return err
 			}
-			fmt.Printf("Deleted %s in %s/%s\n", args[2], args[0], args[1])
+			boldRedf("Deleted %s in %s/%s\n", args[2], args[0], args[1])
 			return nil
 		},
 	}
@@ -716,7 +720,7 @@ func main() {
 				return errors.New("provided project path is a directory")
 			}
 			scn := bufio.NewScanner(os.Stdin)
-			fmt.Printf("This command will delete all envs and keys of %s. Continue? (y/N): ", args[0])
+			boldRedf("This command will delete all envs and keys of %s. Continue? (y/N): ", args[0])
 			if !scn.Scan() {
 				return errors.New("aborted")
 			}
@@ -732,7 +736,7 @@ func main() {
 				if err := os.Remove(v); err != nil {
 					return fmt.Errorf("cannot remove project %s: %w", args[0], err)
 				}
-				fmt.Printf("Project %s removed", args[0])
+				boldRedf("Project %s removed\n", args[0])
 				return nil
 			default:
 				return errors.New("invalid option")
@@ -765,7 +769,7 @@ func main() {
 				return fmt.Errorf("env %s of project %s not found", args[1], args[0])
 			}
 			scn := bufio.NewScanner(os.Stdin)
-			fmt.Printf("This command will delete all keys of %s. Continue? (y/N): ", args[1])
+			boldRedf("This command will delete all keys of %s. Continue? (y/N): ", args[1])
 			if !scn.Scan() {
 				return errors.New("aborted")
 			}
@@ -789,7 +793,7 @@ func main() {
 				if err != nil {
 					return fmt.Errorf("couldn't delete env: %w", err)
 				}
-				fmt.Printf("Deleted env %s (%d keys) from %s\n", args[1], len(keys), args[0])
+				boldRedf("Deleted env %s (%d keys) from %s\n", args[1], len(keys), args[0])
 				return nil
 			default:
 				return errors.New("invalid option")
@@ -799,13 +803,13 @@ func main() {
 
 	root.AddGroup(&cobra.Group{
 		ID:    "secrets",
-		Title: "Secret Management Commands: ",
+		Title: boldWhite("Secret Management Commands: "),
 	}, &cobra.Group{
 		ID:    "prj-mng",
-		Title: "Project Management Commands: ",
+		Title: boldWhite("Project Management Commands: "),
 	}, &cobra.Group{
 		ID:    "workflow",
-		Title: "Workflow Commands: ",
+		Title: boldWhite("Workflow Commands: "),
 	})
 	addCmd.GroupID = "secrets"
 	updateCmd.GroupID = "secrets"
@@ -822,11 +826,25 @@ func main() {
 		return strings.ReplaceAll(s, "[=true|false]", "")
 	})
 
-	root.SetUsageTemplate(strings.ReplaceAll(
+	tmpl := strings.ReplaceAll(
 		root.UsageTemplate(),
 		".FlagUsages | trimTrailingWhitespaces",
 		".FlagUsages | trimTrailingWhitespaces | cleanFlags",
-	))
+	)
+	tmpl = strings.Replace(tmpl, "Usage:", boldWhite("Usage:"), 1)
+	tmpl = strings.Replace(tmpl, "Additional Commands:", boldWhite("Additional Commands:"), 1)
+	tmpl = strings.Replace(tmpl, "Flags:", boldWhite("Flags:"), 1)
+	tmpl = strings.ReplaceAll(
+		tmpl,
+		"{{rpad .Name .NamePadding }}",
+		boldGreen("{{rpad .Name .NamePadding }}"),
+	)
+	tmpl = strings.ReplaceAll(
+		tmpl,
+		"{{.Short}}",
+		italic("{{.Short}}"),
+	)
+	root.SetUsageTemplate(tmpl)
 	root.AddCommand(initCmd, regGuiCmd, listCmd, importCmd, applyCmd, addCmd, updateCmd, setCmd, deleteCmd, runCmd, deleteProjCmd, deleteEnvCmd)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)

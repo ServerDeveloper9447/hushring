@@ -65,6 +65,8 @@ Section "${APP_NAME} CLI (required)" SecCLI
   SetOutPath "$INSTDIR"
   !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing CLI"
   File "../../dist/hushring.exe"
+  File "../../LICENSE"
+  File "../../THIRD_PARTY_NOTICES.txt"
 
   WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -123,6 +125,8 @@ Section "Uninstall"
 
   Delete "$INSTDIR\hushring.exe"
   Delete "$INSTDIR\hushring-gui.exe"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 

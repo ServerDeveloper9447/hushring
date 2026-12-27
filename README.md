@@ -1,8 +1,8 @@
-# HushRing
+<h1 align="center">HushRing</h1>
 
 HushRing is a local-first secret manager written in Go, which writes the encrypted secrets into per-project SQLite vaults and loads secrets into the process memory via `hush://` protocol references in `.env` files.
 
-> **Status:** All core packages in `internal/`, the `hushring` CLI, the GitHub release workflow, and the Linux/Windows installers are implemented. The desktop GUI (`cmd/hushring-gui`) is still a locked test mockup and not yet wired to real vaults. **Right now, the CLI is fully usable.**
+> **Status:** All core packages in `internal/`, the `hushring` CLI, the GitHub release workflow, and the Linux/Windows installers are implemented. The desktop GUI (`cmd/hushring-gui`) is still a locked test mockup and not yet wired to real vaults. **Right now, the CLI is fully usable. Still, it is not recommended to use before first release.**
 
 ## Features
 
@@ -13,25 +13,26 @@ HushRing is a local-first secret manager written in Go, which writes the encrypt
   - **Slot 1 (`daily`):** uses OS keyring, a keyfile (`0400`), `HUSHRING_MASTER_KEY`, or an interactive passphrase prompt.
   - **Slot 2 (`recovery`):** contains an offsite recovery key generated automatically by `init`.
 - **Statically linked binaries:** consists of a CLI called `cmd/hushring` and optionally GUI (`cmd/hushring-gui`) built with `gogpu/ui`.
+- **Plain `.env` loader too:** if a `.env` file has no `hush://` references, `hushring run` skips vault unlocking and the OS keyring completely and works as a regular `.env` injector with no setup or keys needed.
 
 ## CLI Usage
 
 ```sh
 # Create a project vault and print its one-time recovery key
-hushring init coderride
+hushring init hushring
 
 # Manage secrets (values come from masked prompt or --stdin, never CLI flags)
-hushring add coderride prod DB_URL
-hushring update coderride prod DB_URL
-hushring set coderride prod FEATURE_FLAG
-hushring delete coderride prod OLD_TOKEN
-hushring list coderride prod
+hushring add hushring prod DB_URL
+hushring update hushring prod DB_URL
+hushring set hushring prod FEATURE_FLAG
+hushring delete hushring prod OLD_TOKEN
+hushring list hushring prod
 
 # Import plaintext .env (refuses files containing unescaped hush:// references)
-hushring import coderride dev .env
+hushring import hushring dev .env
 
 # Apply batch directives atomically (or pass "-" to read from stdin)
-hushring apply coderride dev changes.hrapply
+hushring apply hushring dev changes.hrapply
 
 # Inject secrets in memory and run your app
 hushring run --env .env -- python app.py
@@ -40,7 +41,8 @@ hushring run --env .env -- python app.py
 In `.env`, reference secrets with `hush://<project>/<env>/<key>` (escape literal values with `\hush://`):
 
 ```env
-DB_URL=hush://coderride/prod/DB_URL
+DB_URL=hush://hushring/prod/DB_URL
+API_KEY=hush://hushring/@env/API_KEY # dynamic env resolve from terminal
 DOC_LINK=\hush://example/not-a-secret
 ```
 
@@ -91,6 +93,9 @@ Uses Go 1.27+
 # test all code
 go test ./...
 
+# build & run CLI
+go run ./cmd/hushring
+
 # build & run GUI
 go run ./cmd/hushring-gui
 ```
@@ -98,6 +103,8 @@ go run ./cmd/hushring-gui
 ## License
 
 The code is released under [GNU Affero General Public License v3.0](LICENSE).
+
+Third-party licenses and notices for bundled Go dependencies are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ## AI Usage Declaration
 - AI is used to generate all the test files only

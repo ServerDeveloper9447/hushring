@@ -80,6 +80,7 @@ func set(e exc, dek []byte, env, key string, value []byte) error {
 	)
 	return err
 }
+
 // named deletex so it doesnt conflict with inbuilt delete
 func deletex(e exc, env, key string) error {
 	r, err := e.Exec(

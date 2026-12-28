@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"hushring/v1/internal/apply"
@@ -26,7 +25,6 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
-	"github.com/zalando/go-keyring"
 )
 
 const VERSION = "1.0.0"
@@ -39,32 +37,15 @@ var (
 	italic     = color.New(color.Italic).SprintFunc()
 )
 
-func unlockVault(cfg config.Config, proj string) (*vault.Vault, []byte, error) {
-	ok := false
-	v, err := vault.Open(cfg.VaultDir, proj)
-	if err != nil {
-		return nil, nil, err
+func reportKeySaved(savedKeyring bool, savedKeyfile string, cfgErr error) {
+	if cfgErr != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not save config: %v\n", cfgErr)
 	}
-	defer func() {
-		if !ok {
-			v.Close()
-		}
-	}()
-	daily, err := unlock.ResolveKey(cfg, proj)
-	if err != nil {
-		return nil, nil, err
+	if savedKeyring {
+		fmt.Println("Daily key saved to OS keyring.")
+	} else if savedKeyfile != "" {
+		fmt.Printf("Daily key saved to %s (0400).\n", savedKeyfile)
 	}
-	defer crypto.Zero(daily)
-	slot, err := v.GetSlot(crypto.DailySlot)
-	if err != nil {
-		return nil, nil, err
-	}
-	dek, err := crypto.UnwrapDEK(slot, daily)
-	if err != nil {
-		return nil, nil, err
-	}
-	ok = true
-	return v, dek, nil
 }
 
 func readSec(cmd *cobra.Command) ([]byte, error) {
@@ -113,233 +94,6 @@ func printKeyTable(header string, keys []vault.SecretEntry) {
 	}
 	w.Flush()
 	fmt.Println()
-}
-
-func createVault(cfg config.Config, proj string, wantDEK bool) (*vault.Vault, []byte, string, func(), func(), error) {
-	vaultPath, err := config.VaultPath(cfg.VaultDir, proj)
-	if err != nil {
-		return nil, nil, "", nil, nil, err
-	}
-
-	genDaily := false
-	var (
-		daily []byte
-		xerr  error
-	)
-	if cfg.UnlockMode == config.UnlockModeAuto && !cfg.RequirePassphrase {
-		daily, xerr = unlock.ResolveAutoKey(cfg)
-	} else {
-		daily, xerr = unlock.ResolveKey(cfg, proj)
-	}
-	if errors.Is(xerr, unlock.ErrNoKeySource) ||
-		(cfg.UnlockMode == config.UnlockModeKeyring && errors.Is(xerr, keyring.ErrNotFound)) ||
-		(cfg.UnlockMode == config.UnlockModeKeyfile && errors.Is(xerr, os.ErrNotExist)) {
-		if cfg.RequirePassphrase || cfg.UnlockMode == config.UnlockModePrompt {
-			return nil, nil, "", nil, nil, xerr
-		}
-		if cfg.UnlockMode == config.UnlockModeEnv {
-			envName := cfg.MasterKeyEnv
-			if envName == "" {
-				envName = "HUSHRING_MASTER_KEY"
-			}
-			return nil, nil, "", nil, nil, fmt.Errorf("unlock_mode is %q but %s is not set; set it before running init", cfg.UnlockMode, envName)
-		}
-		raw, err := crypto.GenerateDEK()
-		if err != nil {
-			return nil, nil, "", nil, nil, err
-		}
-		defer crypto.Zero(raw)
-		daily = []byte(base64.StdEncoding.EncodeToString(raw))
-		genDaily = true
-	} else if xerr != nil {
-		return nil, nil, "", nil, nil, xerr
-	}
-	defer crypto.Zero(daily)
-
-	var (
-		savedKeyring bool
-		savedKeyfile string
-		created      bool
-		v            *vault.Vault
-		ok           bool
-	)
-	rollback := func() {
-		if created {
-			_ = os.Remove(vaultPath)
-		}
-		if savedKeyring {
-			_ = unlock.Delete(unlock.DefKeyring)
-		}
-		if savedKeyfile != "" {
-			_ = os.Remove(savedKeyfile)
-		}
-	}
-	defer func() {
-		if ok {
-			return
-		}
-		if v != nil {
-			v.Close()
-		}
-		rollback()
-	}()
-
-	if genDaily {
-		useKeyfile := cfg.UnlockMode == config.UnlockModeKeyfile
-		if cfg.UnlockMode == config.UnlockModeKeyring || cfg.UnlockMode == config.UnlockModeAuto {
-			if unlock.Available() {
-				if err := unlock.Set(unlock.DefKeyring, daily); err == nil {
-					savedKeyring = true
-				} else if cfg.UnlockMode == config.UnlockModeKeyring {
-					return nil, nil, "", nil, nil, fmt.Errorf("save daily key to OS keyring: %w", err)
-				}
-			} else if cfg.UnlockMode == config.UnlockModeKeyring {
-				return nil, nil, "", nil, nil, errors.New("unlock_mode is keyring, but OS keyring is unavailable")
-			}
-			if !savedKeyring {
-				useKeyfile = true
-			}
-		}
-		if useKeyfile {
-			kf := cfg.KeyfilePath
-			if kf == "" {
-				var err error
-				kf, err = config.DefaultKeyfilePath()
-				if err != nil {
-					return nil, nil, "", nil, nil, err
-				}
-			}
-			if err := os.MkdirAll(filepath.Dir(kf), 0o700); err != nil {
-				return nil, nil, "", nil, nil, err
-			}
-			f, err := os.OpenFile(kf, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o400)
-			if err != nil {
-				return nil, nil, "", nil, nil, fmt.Errorf("create keyfile %s: %w", kf, err)
-			}
-			if _, err := f.Write(daily); err != nil {
-				f.Close()
-				os.Remove(kf)
-				return nil, nil, "", nil, nil, err
-			}
-			if err := f.Close(); err != nil {
-				os.Remove(kf)
-				return nil, nil, "", nil, nil, err
-			}
-			savedKeyfile = kf
-			cfg.KeyfilePath = kf
-		}
-	}
-
-	recKey, err := crypto.GenerateRecoveryKey()
-	if err != nil {
-		return nil, nil, "", nil, nil, err
-	}
-	recb := []byte(recKey)
-	defer crypto.Zero(recb)
-
-	v, created, err = vault.Init(cfg.VaultDir, proj, daily, recb)
-	if err != nil {
-		return nil, nil, "", nil, nil, err
-	}
-	if !created {
-		return nil, nil, "", nil, nil, fmt.Errorf("project %q already exists at %s", proj, vaultPath)
-	}
-	var dek []byte
-	if wantDEK {
-		slot, err := v.GetSlot(crypto.DailySlot)
-		if err != nil {
-			return nil, nil, "", nil, nil, err
-		}
-		dek, err = crypto.UnwrapDEK(slot, daily)
-		if err != nil {
-			return nil, nil, "", nil, nil, err
-		}
-	}
-
-	commit := func() {
-		if savedKeyfile != "" {
-			if err := config.Save(cfg); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: could not save config: %v\n", err)
-			}
-		} else if cfgPath, err := config.ConfigPath(); err == nil {
-			if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
-				if err := config.Save(cfg); err != nil {
-					fmt.Fprintf(os.Stderr, "warning: could not save config: %v\n", err)
-				}
-			}
-		}
-		if savedKeyring {
-			fmt.Println("Daily key saved to OS keyring.")
-		} else if savedKeyfile != "" {
-			fmt.Printf("Daily key saved to %s (0400).\n", savedKeyfile)
-		}
-	}
-
-	ok = true
-	return v, dek, recKey, commit, rollback, nil
-}
-
-func importBackup(cfg config.Config, v *vault.Vault, proj string, exists bool, envs []string, keysByEnv map[string][]vault.SecretEntry, recv []byte) (int, string, error) {
-	recslot, err := v.GetSlot(crypto.RecoverySlot)
-	if err != nil {
-		return 0, "", err
-	}
-	srcdek, err := crypto.UnwrapDEK(recslot, recv)
-	if err != nil {
-		return 0, "", errors.New("invalid recovery key for backup")
-	}
-	defer crypto.Zero(srcdek)
-
-	var (
-		dv       *vault.Vault
-		dstdek   []byte
-		newrec   string
-		commit   func()
-		rollback func()
-		done     bool
-	)
-	if exists {
-		dv, dstdek, err = unlockVault(cfg, proj)
-	} else {
-		dv, dstdek, newrec, commit, rollback, err = createVault(cfg, proj, true)
-	}
-	if err != nil {
-		return 0, "", err
-	}
-	defer func() {
-		crypto.Zero(dstdek)
-		dv.Close()
-		if !done && rollback != nil {
-			rollback()
-		}
-	}()
-
-	count := 0
-	err = dv.WithTx(func(tx *sql.Tx) error {
-		for _, e := range envs {
-			for _, k := range keysByEnv[e] {
-				plain, err := v.Get(srcdek, e, k.Key)
-				if err != nil {
-					return err
-				}
-				err = vault.SetTx(tx, dstdek, e, k.Key, plain)
-				crypto.Zero(plain)
-				if err != nil {
-					return err
-				}
-				count++
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, "", err
-	}
-	done = true
-	if commit != nil {
-		commit()
-	}
-	return count, newrec, nil
 }
 
 func main() {
@@ -408,16 +162,16 @@ func main() {
 				return err
 			}
 
-			v, _, recKey, commit, _, err := createVault(cfg, proj, false)
+			res, err := vault.Create(cfg, proj, false)
 			if err != nil {
 				return err
 			}
-			defer v.Close()
-			commit()
+			defer res.Vault.Close()
+			reportKeySaved(res.SavedKeyring, res.SavedKeyfile, res.Commit())
 
 			boldGreenf("Initialized vault for %q at %s\n", proj, vaultPath)
 			fmt.Println("Recovery key (shown once - save it offsite):")
-			fmt.Println(recKey)
+			fmt.Println(res.Recovery)
 			return nil
 		},
 	}
@@ -524,7 +278,7 @@ func main() {
 			case "", "n", "no":
 				return errors.New("aborted")
 			case "y", "yes":
-				v, dek, err := unlockVault(cfg, args[0])
+				v, dek, err := vault.Unlock(cfg, args[0])
 				if err != nil {
 					return err
 				}
@@ -573,7 +327,7 @@ func main() {
 			if err != nil {
 				return err
 			}
-			v, dek, err := unlockVault(cfg, args[0])
+			v, dek, err := vault.Unlock(cfg, args[0])
 			if err != nil {
 				return err
 			}
@@ -628,7 +382,7 @@ func main() {
 				if err := config.ValidateName(args[2]); err != nil {
 					return fmt.Errorf("invalid key name: %w", err)
 				}
-				v, dek, err := unlockVault(cfg, args[0])
+				v, dek, err := vault.Unlock(cfg, args[0])
 				if err != nil {
 					return err
 				}
@@ -672,7 +426,7 @@ func main() {
 			if err := config.ValidateName(args[2]); err != nil {
 				return fmt.Errorf("invalid key name: %w", err)
 			}
-			v, dek, err := unlockVault(cfg, args[0])
+			v, dek, err := vault.Unlock(cfg, args[0])
 			if err != nil {
 				return err
 			}
@@ -740,7 +494,7 @@ func main() {
 				}
 				kv, ok := vaults[e.Ref.Project]
 				if !ok {
-					v, dek, err := unlockVault(cfg, e.Ref.Project)
+					v, dek, err := vault.Unlock(cfg, e.Ref.Project)
 					if err != nil {
 						if cfg.FailClosed {
 							if errors.Is(err, os.ErrNotExist) {
@@ -1095,14 +849,17 @@ func main() {
 				return err
 			}
 			defer crypto.Zero(recv)
-			count, newrec, err := importBackup(cfg, v, proj, exists, envs, keysByEnv, recv)
+			res, err := vault.ImportBackup(cfg, v, proj, exists, envs, keysByEnv, recv)
 			if err != nil {
 				return err
 			}
-			boldGreenf("Imported %d keys into %q\n", count, proj)
+			if !exists {
+				reportKeySaved(res.SavedKeyring, res.SavedKeyfile, res.ConfigErr)
+			}
+			boldGreenf("Imported %d keys into %q\n", res.Count, proj)
 			if !exists {
 				fmt.Println("New recovery key (shown once - save it offsite):")
-				fmt.Println(newrec)
+				fmt.Println(res.Recovery)
 			}
 			return nil
 		},

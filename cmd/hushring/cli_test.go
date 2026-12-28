@@ -442,11 +442,14 @@ func TestImportBackup(t *testing.T) {
 		VaultDir:     vaultDir,
 	}
 
-	srcV, srcDEK, recKey, commit, _, err := createVault(cfg, "demo", true)
+	created, err := vault.Create(cfg, "demo", true)
 	if err != nil {
-		t.Fatalf("createVault demo: %v", err)
+		t.Fatalf("vault.Create demo: %v", err)
 	}
-	commit()
+	if err := created.Commit(); err != nil {
+		t.Fatalf("Commit demo: %v", err)
+	}
+	srcV, srcDEK, recKey := created.Vault, created.DEK, created.Recovery
 	if err := srcV.Set(srcDEK, "prod", "API_KEY", []byte("orig-val")); err != nil {
 		t.Fatalf("set prod/API_KEY: %v", err)
 	}
@@ -485,8 +488,8 @@ func TestImportBackup(t *testing.T) {
 	}
 
 	// Wrong recovery key fails without creating a vault.
-	if _, _, err := importBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte("wrong-key")); err == nil {
-		t.Fatal("importBackup with wrong recovery key: expected error, got nil")
+	if _, err := vault.ImportBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte("wrong-key")); err == nil {
+		t.Fatal("vault.ImportBackup with wrong recovery key: expected error, got nil")
 	}
 	restoredDB := filepath.Join(vaultDir, "restored.db")
 	if _, err := os.Stat(restoredDB); !os.IsNotExist(err) {
@@ -494,16 +497,16 @@ func TestImportBackup(t *testing.T) {
 	}
 
 	// Fresh import creates a new vault with a new recovery key and copies secrets.
-	count, newRec, err := importBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte(recKey))
+	res, err := vault.ImportBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte(recKey))
 	if err != nil {
-		t.Fatalf("importBackup fresh: %v", err)
+		t.Fatalf("vault.ImportBackup fresh: %v", err)
 	}
-	if count != 2 || newRec == "" || newRec == recKey {
-		t.Fatalf("importBackup fresh: count=%d newRec=%q", count, newRec)
+	if res.Count != 2 || res.Recovery == "" || res.Recovery == recKey {
+		t.Fatalf("vault.ImportBackup fresh: count=%d newRec=%q", res.Count, res.Recovery)
 	}
-	dv, dstDEK, err := unlockVault(cfg, "restored")
+	dv, dstDEK, err := vault.Unlock(cfg, "restored")
 	if err != nil {
-		t.Fatalf("unlockVault restored: %v", err)
+		t.Fatalf("vault.Unlock restored: %v", err)
 	}
 	if got, err := dv.Get(dstDEK, "prod", "API_KEY"); err != nil || string(got) != "orig-val" {
 		t.Fatalf("restored prod/API_KEY = %q (%v), want orig-val", got, err)
@@ -522,16 +525,16 @@ func TestImportBackup(t *testing.T) {
 	crypto.Zero(dstDEK)
 	dv.Close()
 
-	count, _, err = importBackup(cfg, bakV, "restored", true, envs, keysByEnv, []byte(recKey))
+	res, err = vault.ImportBackup(cfg, bakV, "restored", true, envs, keysByEnv, []byte(recKey))
 	if err != nil {
-		t.Fatalf("importBackup overwrite: %v", err)
+		t.Fatalf("vault.ImportBackup overwrite: %v", err)
 	}
-	if count != 2 {
-		t.Fatalf("importBackup overwrite: count=%d, want 2", count)
+	if res.Count != 2 {
+		t.Fatalf("vault.ImportBackup overwrite: count=%d, want 2", res.Count)
 	}
-	dv, dstDEK, err = unlockVault(cfg, "restored")
+	dv, dstDEK, err = vault.Unlock(cfg, "restored")
 	if err != nil {
-		t.Fatalf("unlockVault after overwrite: %v", err)
+		t.Fatalf("vault.Unlock after overwrite: %v", err)
 	}
 	defer func() {
 		crypto.Zero(dstDEK)
@@ -581,8 +584,8 @@ func TestImportBackup(t *testing.T) {
 			FailClosed: true,
 			VaultDir:   freshVaultDir,
 		}
-		if _, _, err := importBackup(autoCfg, badV, "failproj", false, envs, keysByEnv, []byte(recKey)); err == nil {
-			t.Fatal("importBackup with corrupt secret: expected error, got nil")
+		if _, err := vault.ImportBackup(autoCfg, badV, "failproj", false, envs, keysByEnv, []byte(recKey)); err == nil {
+			t.Fatal("vault.ImportBackup with corrupt secret: expected error, got nil")
 		}
 		for _, p := range []string{
 			filepath.Join(freshVaultDir, "failproj.db"),

@@ -187,22 +187,8 @@ install_linux() {
 	local install_dir="${HOME}/.local/bin"
 	local data_home
 	data_home="$(resolve_data_home)"
-	local want_gui="$1"
 	local arch
 	arch="$(detect_arch)"
-
-	if [ -z "$want_gui" ]; then
-		if [ -r /dev/tty ] && [ -w /dev/tty ] && ( : >/dev/tty ) 2>/dev/null; then
-			printf "Install HushRing GUI as well? [y/N]: " >/dev/tty
-			read -r ans </dev/tty || ans=""
-			case "$(printf '%s' "$ans" | tr '[:upper:]' '[:lower:]')" in
-			y | yes) want_gui="yes" ;;
-			*) want_gui="no" ;;
-			esac
-		else
-			want_gui="no"
-		fi
-	fi
 
 	TMPDIR_WORK="$(mktemp -d)"
 
@@ -214,13 +200,6 @@ install_linux() {
 	curl -fsSL "${BASE_URL}/${cli_asset}" -o "${TMPDIR_WORK}/${cli_asset}"
 	verify_checksum "$sums" "$cli_asset" "${TMPDIR_WORK}/${cli_asset}"
 
-	gui_asset="hushring-gui-linux-${arch}"
-	if [ "$want_gui" = "yes" ]; then
-		echo "Downloading $gui_asset..."
-		curl -fsSL "${BASE_URL}/${gui_asset}" -o "${TMPDIR_WORK}/${gui_asset}"
-		verify_checksum "$sums" "$gui_asset" "${TMPDIR_WORK}/${gui_asset}"
-	fi
-
 	for doc in LICENSE THIRD_PARTY_NOTICES.txt; do
 		curl -fsSL "${BASE_URL}/${doc}" -o "${TMPDIR_WORK}/${doc}"
 		verify_checksum "$sums" "$doc" "${TMPDIR_WORK}/${doc}"
@@ -228,12 +207,7 @@ install_linux() {
 
 	mkdir -p "$install_dir" "${data_home}/hushring"
 	install -m 0755 "${TMPDIR_WORK}/${cli_asset}" "${install_dir}/hushring"
-	echo "Installed CLI to ${install_dir}/hushring"
-
-	if [ "$want_gui" = "yes" ]; then
-		install -m 0755 "${TMPDIR_WORK}/${gui_asset}" "${install_dir}/hushring-gui"
-		echo "Installed GUI to ${install_dir}/hushring-gui"
-	fi
+	echo "Installed hushring to ${install_dir}/hushring"
 
 	for doc in LICENSE THIRD_PARTY_NOTICES.txt; do
 		install -m 0644 "${TMPDIR_WORK}/${doc}" "${data_home}/hushring/${doc}"
@@ -248,38 +222,28 @@ install_linux() {
 		;;
 	esac
 
-	if [ "$want_gui" = "yes" ]; then
-		"${install_dir}/hushring" register-gui
-	fi
+	"${install_dir}/hushring" register
 
 	echo "Done."
 }
 
 mode="install"
-want_gui=""
 for arg in "$@"; do
 	case "$arg" in
-	--gui) want_gui="yes" ;;
-	--no-gui) want_gui="no" ;;
 	--uninstall) mode="uninstall" ;;
 	*)
-		echo "error: unknown option: $arg (use --gui, --no-gui, or --uninstall)" >&2
+		echo "error: unknown option: $arg (use --uninstall)" >&2
 		exit 1
 		;;
 	esac
 done
-
-if [ "$mode" = "uninstall" ] && [ -n "$want_gui" ]; then
-	echo "error: --uninstall cannot be combined with --gui or --no-gui" >&2
-	exit 1
-fi
 
 case "$(uname -s)" in
 Linux)
 	if [ "$mode" = "uninstall" ]; then
 		uninstall_linux
 	else
-		install_linux "$want_gui"
+		install_linux
 	fi
 	;;
 MINGW* | MSYS* | CYGWIN*)

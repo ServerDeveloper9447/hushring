@@ -88,6 +88,7 @@ Name=HushRing
 Exec=%s %%u
 Type=Application
 NoDisplay=true
+Terminal=true
 MimeType=x-scheme-handler/%s;
 `, execArgs, Scheme)
 	if err := os.WriteFile(p, []byte(resp), 0o644); err != nil {

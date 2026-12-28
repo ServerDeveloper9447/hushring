@@ -34,13 +34,10 @@ jobs:
             os="${target%/*}"
             arch="${target#*/}"
             ext=""
-            gui_ldflags="-s -w"
             if [ "$os" = "windows" ]; then
               ext=".exe"
-              gui_ldflags="-s -w -H=windowsgui"
             fi
             GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="-s -w" -o "dist/hushring-${os}-${arch}${ext}" ./cmd/hushring
-            GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags="$gui_ldflags" -o "dist/hushring-gui-${os}-${arch}${ext}" ./cmd/hushring-gui
           done
 
       - name: Copy installer and license files
@@ -52,10 +49,9 @@ jobs:
           sudo apt-get install -y nsis
           for arch in amd64 arm64; do
             mv "dist/hushring-windows-${arch}.exe" dist/hushring.exe
-            mv "dist/hushring-gui-windows-${arch}.exe" dist/hushring-gui.exe
             makensis -DVERSION="${GITHUB_REF_NAME#v}" -DARCH="$arch" packaging/windows/hushring.nsi
           done
-          rm -f dist/hushring.exe dist/hushring-gui.exe
+          rm -f dist/hushring.exe
 
       - name: Checksums
         run: |

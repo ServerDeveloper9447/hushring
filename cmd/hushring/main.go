@@ -100,14 +100,13 @@ func main() {
 	if len(os.Args[1:]) == 0 {
 		path, err := exec.LookPath("hushring-gui")
 		if err != nil {
-			fmt.Println("hushring-gui not found on PATH. Run this command with --help to see all commands.")
+			fmt.Println("Run this command with --help to see all commands.")
 			os.Exit(1)
 		}
 		cmd := exec.Command(path)
 		cmd.Stdin = nil
 		cmd.Stdout = nil
 		cmd.Stderr = nil
-		setDetached(cmd)
 		if err := cmd.Start(); err != nil {
 			fmt.Fprintf(os.Stderr, "Cannot launch hushring-gui: %v\n", err)
 			os.Exit(1)
@@ -179,14 +178,14 @@ func main() {
 	// called by the installer. (or the user if the user doesn't believe in installers)
 	// only called once btw
 	// optional btw. the gui still works without it.
-	regGuiCmd := &cobra.Command{
-		Use:          "register-gui",
-		Short:        "Registers the hush:// protocol for the GUI (Optional). The GUI binary must be in PATH.",
+	regTuiCmd := &cobra.Command{
+		Use:          "register",
+		Short:        "Registers the hush:// protocol for the TUI (Optional)",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if guipath, err := exec.LookPath("hushring-gui"); err == nil {
-				if err := protocol.Register(guipath); err != nil {
+			if path, err := os.Executable(); err == nil {
+				if err := protocol.Register(path); err != nil {
 					return fmt.Errorf("couldn't register hush:// handler: %w", err)
 				}
 				boldGreenf("hush:// handler registered successfully\n")
@@ -912,7 +911,7 @@ func main() {
 		italic("{{.Short}}"),
 	)
 	root.SetUsageTemplate(tmpl)
-	root.AddCommand(initCmd, regGuiCmd, listCmd, importCmd, applyCmd, addCmd, updateCmd, setCmd, deleteCmd, runCmd, deleteProjCmd, deleteEnvCmd, exportBakCmd, importBakCmd)
+	root.AddCommand(initCmd, regTuiCmd, listCmd, importCmd, applyCmd, addCmd, updateCmd, setCmd, deleteCmd, runCmd, deleteProjCmd, deleteEnvCmd, exportBakCmd, importBakCmd)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}

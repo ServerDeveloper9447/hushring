@@ -237,10 +237,10 @@ func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs 
 	defer crypto.Zero(srcdek)
 
 	var (
-		dv       *Vault
-		dstdek   []byte
-		created  *CreateResult
-		done     bool
+		dv      *Vault
+		dstdek  []byte
+		created *CreateResult
+		done    bool
 	)
 	if exists {
 		dv, dstdek, err = Unlock(cfg, proj)

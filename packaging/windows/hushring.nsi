@@ -22,7 +22,6 @@ InstallDir "$LOCALAPPDATA\HushRing"
 InstallDirRegKey HKCU "Software\${APP_NAME}" "InstallDir"
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_COMPONENTS
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckBeforeInstall
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -60,13 +59,21 @@ InstallDirRegKey HKCU "Software\${APP_NAME}" "InstallDir"
     FileClose $0
 !macroend
 
-Section "${APP_NAME} CLI (required)" SecCLI
+Section "${APP_NAME}" SecApp
   SectionIn RO
   SetOutPath "$INSTDIR"
-  !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing CLI"
+  !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing"
   File "../../dist/hushring.exe"
   File "../../LICENSE"
   File "../../THIRD_PARTY_NOTICES.txt"
+
+  CreateDirectory "$SMPROGRAMS\${APP_NAME}"
+  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\hushring.exe"
+
+  ; Register hush:// protocol handler (HKCU, no UAC)
+  WriteRegStr HKCU "${PROTO_KEY}" "" "URL:HushRing Protocol"
+  WriteRegStr HKCU "${PROTO_KEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${PROTO_KEY}\shell\open\command" "" '"$INSTDIR\hushring.exe" "%1"'
 
   WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -82,46 +89,22 @@ Section "${APP_NAME} CLI (required)" SecCLI
   !insertmacro EditPath add
 SectionEnd
 
-Section "${APP_NAME} GUI" SecGUI
-  SetOutPath "$INSTDIR"
-  !insertmacro CheckNotRunning "$INSTDIR\hushring-gui.exe" "HushRing"
-  File "../../dist/hushring-gui.exe"
-
-  CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\hushring-gui.exe"
-
-  ; Register hush:// protocol handler (HKCU, no UAC)
-  WriteRegStr HKCU "${PROTO_KEY}" "" "URL:HushRing Protocol"
-  WriteRegStr HKCU "${PROTO_KEY}" "URL Protocol" ""
-  WriteRegStr HKCU "${PROTO_KEY}\shell\open\command" "" '"$INSTDIR\hushring-gui.exe" "%1"'
-SectionEnd
-
-LangString DESC_SecCLI ${LANG_ENGLISH} "Headless hushring CLI binary and user PATH entry."
-LangString DESC_SecGUI ${LANG_ENGLISH} "Standalone desktop GUI, Start Menu shortcut, and hush:// protocol handler."
-
 Function CheckBeforeInstall
-  !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing CLI"
-  SectionGetFlags ${SecGUI} $0
-  IntOp $0 $0 & ${SF_SELECTED}
-  StrCmp $0 "0" skip_gui_check
-    !insertmacro CheckNotRunning "$INSTDIR\hushring-gui.exe" "HushRing"
-  skip_gui_check:
+  !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing"
 FunctionEnd
 
-!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecCLI} $(DESC_SecCLI)
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecGUI} $(DESC_SecGUI)
-!insertmacro MUI_FUNCTION_DESCRIPTION_END
-
 Section "Uninstall"
-  !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing CLI"
+  !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing"
   !insertmacro CheckNotRunning "$INSTDIR\hushring-gui.exe" "HushRing"
   !insertmacro EditPath remove
 
   ; Only remove hush:// if it still points at this install
   ReadRegStr $1 HKCU "${PROTO_KEY}\shell\open\command" ""
-  StrCmp $1 '"$INSTDIR\hushring-gui.exe" "%1"' 0 +2
+  StrCmp $1 '"$INSTDIR\hushring.exe" "%1"' remove_proto
+  StrCmp $1 '"$INSTDIR\hushring-gui.exe" "%1"' remove_proto skip_proto_remove
+  remove_proto:
     DeleteRegKey HKCU "${PROTO_KEY}"
+  skip_proto_remove:
 
   Delete "$INSTDIR\hushring.exe"
   Delete "$INSTDIR\hushring-gui.exe"

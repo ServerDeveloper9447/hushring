@@ -87,6 +87,17 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		t.Fatalf("got %+v, want %+v", got, cfg)
 	}
 
+	if err := os.WriteFile(path, []byte(`{"unlock_mode":"","default_env":""}`), 0o600); err != nil {
+		t.Fatalf("write empty defaults: %v", err)
+	}
+	got, err = Load()
+	if err != nil {
+		t.Fatalf("Load empty defaults: %v", err)
+	}
+	if got.UnlockMode != UnlockModeAuto || got.DefaultEnv != "dev" {
+		t.Fatalf("empty defaults: got unlock_mode=%q default_env=%q, want %q and %q", got.UnlockMode, got.DefaultEnv, UnlockModeAuto, "dev")
+	}
+
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatalf("corrupt write: %v", err)
 	}

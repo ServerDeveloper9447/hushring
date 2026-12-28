@@ -71,6 +71,12 @@ func Load() (Config, error) {
 	if cfg.VaultDir == "" {
 		cfg.VaultDir = defDir
 	}
+	if cfg.UnlockMode == "" {
+		cfg.UnlockMode = UnlockModeAuto
+	}
+	if cfg.DefaultEnv == "" {
+		cfg.DefaultEnv = "dev"
+	}
 
 	return cfg, nil
 }

@@ -17,19 +17,7 @@ import (
 )
 
 func TestStartupLastProjectAndTarget(t *testing.T) {
-	dir := t.TempDir()
-	cfgDir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfgDir)
-	t.Setenv("APPDATA", cfgDir)
-	t.Setenv("HUSHRING_MASTER_KEY", "test-master-key")
-
-	cfg := config.Config{
-		UnlockMode:   config.UnlockModeEnv,
-		MasterKeyEnv: "HUSHRING_MASTER_KEY",
-		DefaultEnv:   "dev",
-		FailClosed:   true,
-		VaultDir:     dir,
-	}
+	cfg := testConfig(t)
 
 	cfg.LastProject = "missing"
 	m := newModel(cfg, nil)
@@ -204,6 +192,65 @@ func TestNewProjectKeyfilePersistsConfigPath(t *testing.T) {
 	}
 	if loaded.KeyfilePath == "" || loaded.LastProject != "fresh" {
 		t.Fatalf("config.json missing keyfile_path or last_project: %+v", loaded)
+	}
+}
+
+func TestImportNewBackupKeyfileUpdatesConfig(t *testing.T) {
+	keyring.MockInitWithError(os.ErrNotExist)
+	t.Cleanup(keyring.MockRestore)
+
+	srcCfg := testConfig(t)
+	created, err := vault.Create(srcCfg, "src", true)
+	if err != nil {
+		t.Fatalf("vault.Create src: %v", err)
+	}
+	if err := created.Vault.Set(created.DEK, "dev", "DEV_KEY", []byte("1")); err != nil {
+		created.Vault.Close()
+		t.Fatalf("set dev key: %v", err)
+	}
+	recKey := created.Recovery
+	crypto.Zero(created.DEK)
+	bakPath := filepath.Join(t.TempDir(), "imported.bak")
+	if err := created.Vault.Backup(bakPath); err != nil {
+		created.Vault.Close()
+		t.Fatalf("Backup: %v", err)
+	}
+	created.Vault.Close()
+
+	cfgDir := t.TempDir()
+	vaultDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	t.Setenv("APPDATA", cfgDir)
+	t.Setenv("HUSHRING_MASTER_KEY", "")
+
+	dstCfg := config.Config{
+		UnlockMode: config.UnlockModeKeyfile,
+		DefaultEnv: "dev",
+		FailClosed: true,
+		VaultDir:   vaultDir,
+	}
+	m := newModel(dstCfg, nil)
+	defer m.lockVault()
+
+	m.openForm(formImportBak, "Import", "", []fieldSpec{
+		{label: "Backup path", initial: bakPath},
+		{label: "Recovery key", secret: true},
+	}, "")
+	if err := m.runImportBackup(bakPath, []byte(recKey)); err != nil {
+		t.Fatalf("runImportBackup: %v", err)
+	}
+	if m.screen != screenRecovery || m.statusErr {
+		t.Fatalf("after import: screen=%v statusErr=%v status=%q", m.screen, m.statusErr, m.status)
+	}
+	if m.cfg.KeyfilePath == "" {
+		t.Fatal("m.cfg.KeyfilePath was not updated after fresh backup import")
+	}
+	loaded, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	if loaded.KeyfilePath != m.cfg.KeyfilePath {
+		t.Fatalf("config.json keyfile_path = %q, want %q", loaded.KeyfilePath, m.cfg.KeyfilePath)
 	}
 }
 

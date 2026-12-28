@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hushring/v1/internal/config"
 	"hushring/v1/internal/crypto"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -141,6 +142,10 @@ func Open(dir, project string) (*Vault, error) {
 }
 
 func OpenPath(path string) (*Vault, error) {
+	return openPath(path, false)
+}
+
+func openPath(path string, readOnly bool) (*Vault, error) {
 	f, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -149,7 +154,20 @@ func OpenPath(path string) (*Vault, error) {
 		return nil, errors.New("path is a directory")
 	}
 
-	db, err := sql.Open("sqlite", path)
+	dsn := path
+	if readOnly {
+		absPath, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+		slashPath := filepath.ToSlash(absPath)
+		if !strings.HasPrefix(slashPath, "/") {
+			slashPath = "/" + slashPath
+		}
+		dsn = (&url.URL{Scheme: "file", Path: slashPath, RawQuery: "mode=ro"}).String()
+	}
+
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +224,14 @@ func (v *Vault) GetSlot(name crypto.SlotType) (crypto.KeySlot, error) {
 func (v *Vault) Backup(dest string) error {
 	_, err := v.db.Exec("VACUUM INTO ?", dest)
 	return err
+}
+
+func (v *Vault) DeleteEnv(env string) (int64, error) {
+	res, err := v.db.Exec("DELETE FROM secrets WHERE env = ?", env)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func ListProjects(dir string) ([]string, error) {

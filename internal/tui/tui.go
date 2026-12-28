@@ -359,24 +359,13 @@ func (m *model) updateVault(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			"Delete Environment",
 			fmt.Sprintf("Delete all keys in %s/%s? (y/N)", m.proj, env),
 			func() error {
-				keys, err := m.v.ListKeys(env)
-				if err != nil {
-					return err
-				}
-				err = m.v.WithTx(func(tx *sql.Tx) error {
-					for _, k := range keys {
-						if err := vault.DeleteTx(tx, env, k.Key); err != nil {
-							return err
-						}
-					}
-					return nil
-				})
+				k, err := m.v.DeleteEnv(env)
 				if err != nil {
 					return err
 				}
 				m.reloadEnvs("")
 				m.saveLast()
-				m.setStatus(fmt.Sprintf("Deleted env %s (%d keys)", env, len(keys)))
+				m.setStatus(fmt.Sprintf("Deleted env %s (%d keys)", env, k))
 				return nil
 			},
 		)
@@ -1131,11 +1120,16 @@ func (m *model) runImportBackup(bakPath string, recv []byte) error {
 			return err
 		}
 		m.reloadProjects()
+		m.setStatus(fmt.Sprintf("Imported %d keys into %q", res.Count, proj))
 		if !exists {
+			if res.SavedKeyfile != "" {
+				m.cfg.KeyfilePath = res.SavedKeyfile
+			}
 			m.finishForm()
+			if res.ConfigErr != nil {
+				m.setErr(fmt.Sprintf("Imported %d keys into %q, warning: %v", res.Count, proj, res.ConfigErr))
+			}
 			m.showRecovery(fmt.Sprintf("Imported %d keys into %q — new recovery key", res.Count, proj), res.Recovery)
-		} else {
-			m.setStatus(fmt.Sprintf("Imported %d keys into %q", res.Count, proj))
 		}
 		return nil
 	}

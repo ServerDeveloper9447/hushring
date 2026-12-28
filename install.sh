@@ -42,7 +42,7 @@ verify_checksum() {
 	target_name="$2"
 	target_path="$3"
 	if ! command -v sha256sum >/dev/null 2>&1; then
-		echo "warning: sha256sum not found, skipping checksum verification for $target_name" >&2
+		echo "warning: sha256sum not found, hash for $target_name can't be verified; continuing" >&2
 		return 0
 	fi
 	expected="$(awk -v f="$target_name" '$2 == f { print $1 }' "$sums_file")"
@@ -113,10 +113,8 @@ install_windows() {
 	arch="$(detect_arch "$raw_arch")"
 
 	local file="HushRing-Setup-windows-${arch}.exe"
-	local base="${TMPDIR:-/tmp}"
-	base="${base%/}"
-	local out="${base:-/tmp}/${file}"
 	TMPDIR_WORK="$(mktemp -d)"
+	local out="${TMPDIR_WORK}/${file}"
 	local sums="${TMPDIR_WORK}/SHA256SUMS.txt"
 
 	echo "Downloading $file..."

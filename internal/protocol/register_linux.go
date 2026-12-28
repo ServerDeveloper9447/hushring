@@ -89,7 +89,7 @@ func Register(path string) error {
 	}
 	resp := fmt.Sprintf(`[Desktop Entry]
 Name=HushRing
-Exec=%s open %%u
+Exec=%s open --pause-on-error %%u
 Type=Application
 NoDisplay=true
 Terminal=true
@@ -102,20 +102,6 @@ MimeType=x-scheme-handler/%s;
 		return err
 	}
 	if err := runner("xdg-mime", "default", config.AppName+".desktop", "x-scheme-handler/"+Scheme); err != nil {
-		return err
-	}
-	return nil
-}
-
-func Unregister() error {
-	path, err := desktopFilePath()
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err := runner("update-desktop-database", filepath.Dir(path)); err != nil {
 		return err
 	}
 	return nil

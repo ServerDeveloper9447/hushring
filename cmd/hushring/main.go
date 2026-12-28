@@ -77,6 +77,53 @@ func printKeyTable(header string, keys []vault.SecretEntry) {
 	fmt.Println()
 }
 
+func runImportBackup(cfg config.Config, bak string, force bool, confirm func(string) (bool, error), prompt func(string) ([]byte, error)) error {
+	proj, v, envs, keysByEnv, err := vault.InspectBackup(bak)
+	if err != nil {
+		return err
+	}
+	defer v.Close()
+	projects, err := vault.ListProjects(cfg.VaultDir)
+	if err != nil {
+		return fmt.Errorf("cannot list existing projects: %w", err)
+	}
+	exists := slices.Contains(projects, proj)
+	if exists && !force {
+		return fmt.Errorf("project %s already exists (use --force to overwrite)", proj)
+	}
+	for _, e := range envs {
+		if keys := keysByEnv[e]; len(keys) > 0 {
+			printKeyTable(fmt.Sprintf("Keys for %s/%s:", bak, e), keys)
+		}
+	}
+	if exists {
+		_, err = confirm(fmt.Sprintf("Project %q already exists; matching keys will be overwritten. Continue? (y/N): ", proj))
+	} else {
+		_, err = confirm("This will create a new vault with new recovery key. Continue? (y/N): ")
+	}
+	if err != nil {
+		return err
+	}
+	recv, err := prompt("Enter recovery key for backup: ")
+	if err != nil {
+		return err
+	}
+	defer crypto.Zero(recv)
+	res, err := vault.ImportBackup(cfg, v, proj, exists, envs, keysByEnv, recv)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		reportKeySaved(res.SavedKeyring, res.SavedKeyfile, res.ConfigErr)
+	}
+	boldGreenf("Imported %d keys into %q\n", res.Count, proj)
+	if !exists {
+		fmt.Println("New recovery key (shown once - save it offsite):")
+		fmt.Println(res.Recovery)
+	}
+	return nil
+}
+
 func confirmDangerousCommand(prompt string) (bool, error) {
 	scn := bufio.NewScanner(os.Stdin)
 	boldRedf("%s", prompt)
@@ -438,12 +485,11 @@ func main() {
 			if err := config.ValidateName(args[2]); err != nil {
 				return fmt.Errorf("invalid key name: %w", err)
 			}
-			v, dek, err := vault.Unlock(cfg, args[0])
+			v, err := vault.Open(cfg.VaultDir, args[0])
 			if err != nil {
 				return err
 			}
 			defer v.Close()
-			defer crypto.Zero(dek)
 			if err := v.Delete(args[1], args[2]); err != nil {
 				return err
 			}
@@ -640,22 +686,11 @@ func main() {
 				return err
 			}
 			if con {
-				keys, err := v.ListKeys(args[1])
-				if err != nil {
-					return err
-				}
-				err = v.WithTx(func(tx *sql.Tx) error {
-					for _, k := range keys {
-						if err := vault.DeleteTx(tx, args[1], k.Key); err != nil {
-							return err
-						}
-					}
-					return nil
-				})
+				k, err := v.DeleteEnv(args[1])
 				if err != nil {
 					return fmt.Errorf("couldn't delete env: %w", err)
 				}
-				boldRedf("Deleted env %s (%d keys) from %s\n", args[1], len(keys), args[0])
+				boldRedf("Deleted env %s (%d keys) from %s\n", args[1], k, args[0])
 			}
 			return nil
 		},
@@ -719,50 +754,7 @@ func main() {
 			if err != nil {
 				return err
 			}
-			proj, v, envs, keysByEnv, err := vault.InspectBackup(bak)
-			if err != nil {
-				return err
-			}
-			defer v.Close()
-			projects, err := vault.ListProjects(cfg.VaultDir)
-			if err != nil {
-				return fmt.Errorf("cannot list existing projects: %w", err)
-			}
-			exists := slices.Contains(projects, proj)
-			if exists && !force {
-				return fmt.Errorf("project %s already exists (use --force to overwrite)", proj)
-			}
-			for _, e := range envs {
-				if keys := keysByEnv[e]; len(keys) > 0 {
-					printKeyTable(fmt.Sprintf("Keys for %s/%s:", bak, e), keys)
-				}
-			}
-			if exists {
-				_, err = confirmDangerousCommand(fmt.Sprintf("Project %q already exists; matching keys will be overwritten. Continue? (y/N): ", proj))
-			} else {
-				_, err = confirmDangerousCommand("This will create a new vault with new recovery key. Continue? (y/N): ")
-			}
-			if err != nil {
-				return err
-			}
-			recv, err := unlock.PromptPass("Enter recovery key for backup: ")
-			if err != nil {
-				return err
-			}
-			defer crypto.Zero(recv)
-			res, err := vault.ImportBackup(cfg, v, proj, exists, envs, keysByEnv, recv)
-			if err != nil {
-				return err
-			}
-			if !exists {
-				reportKeySaved(res.SavedKeyring, res.SavedKeyfile, res.ConfigErr)
-			}
-			boldGreenf("Imported %d keys into %q\n", res.Count, proj)
-			if !exists {
-				fmt.Println("New recovery key (shown once - save it offsite):")
-				fmt.Println(res.Recovery)
-			}
-			return nil
+			return runImportBackup(cfg, bak, force, confirmDangerousCommand, unlock.PromptPass)
 		},
 	}
 	importBakCmd.Flags().BoolP("force", "f", false, "Imports and overwrites the project envs and keys on conflict")

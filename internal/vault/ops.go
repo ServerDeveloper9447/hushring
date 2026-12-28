@@ -380,7 +380,7 @@ func InspectBackup(bakPath string) (string, *Vault, []string, map[string][]Secre
 	if err := config.ValidateName(proj); err != nil {
 		return "", nil, nil, nil, fmt.Errorf("invalid project name %q: %w", proj, err)
 	}
-	bv, err := OpenPath(bakPath)
+	bv, err := openPath(bakPath, true)
 	if err != nil {
 		return "", nil, nil, nil, err
 	}

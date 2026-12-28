@@ -124,7 +124,7 @@ func TestInitOpenGetSlot(t *testing.T) {
 
 func TestOpenPath(t *testing.T) {
 	dir := t.TempDir()
-	v, _ := newTestVault(t, dir, "src")
+	v, dek := newTestVault(t, dir, "src")
 	v.Close()
 
 	bakPath := filepath.Join(t.TempDir(), "src.bak")
@@ -141,6 +141,16 @@ func TestOpenPath(t *testing.T) {
 		t.Fatalf("OpenPath valid backup: %v", err)
 	}
 	bv.Close()
+
+	_, rbv, _, _, err := InspectBackup(bakPath)
+	if err != nil {
+		t.Fatalf("InspectBackup valid backup: %v", err)
+	}
+	if err := rbv.Set(dek, "prod", "RO_CHECK", []byte("x")); err == nil {
+		rbv.Close()
+		t.Fatal("InspectBackup opened backup read-write; expected write error")
+	}
+	rbv.Close()
 
 	if _, err := OpenPath(filepath.Join(dir, "nope.bak")); err == nil {
 		t.Fatal("OpenPath missing: expected error, got nil")

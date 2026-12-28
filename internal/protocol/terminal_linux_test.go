@@ -31,6 +31,7 @@ func TestPPIDOf(t *testing.T) {
 func TestParseTermAndResolve(t *testing.T) {
 	dir := t.TempDir()
 	kitty := makeFakeBin(t, dir, "kitty")
+	wezterm := makeFakeBin(t, dir, "wezterm")
 	xdgTerm := makeFakeBin(t, dir, "xdg-terminal-exec")
 	t.Setenv("PATH", dir)
 
@@ -45,6 +46,9 @@ func TestParseTermAndResolve(t *testing.T) {
 		{in: "kitty", ok: true, bin: kitty, flag: []string{"-e"}},
 		{in: "kitty --class hushring", ok: true, bin: kitty, flag: []string{"--class", "hushring", "-e"}},
 		{in: "kitty --class hushring -e", ok: true, bin: kitty, flag: []string{"--class", "hushring", "-e"}},
+		{in: "wezterm start", ok: true, bin: wezterm, flag: []string{"start", "--"}},
+		{in: "wezterm start --class hr", ok: true, bin: wezterm, flag: []string{"start", "--class", "hr", "--"}},
+		{in: "wezterm --config x=1", ok: true, bin: wezterm, flag: []string{"--config", "x=1", "start", "--"}},
 		{in: "xdg-terminal-exec --app-id=hr", ok: true, bin: xdgTerm, flag: []string{"--app-id=hr"}},
 	}
 	for _, tc := range cases {

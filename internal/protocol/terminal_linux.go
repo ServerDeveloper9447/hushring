@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -66,7 +67,11 @@ func parseTerm(s string) (termF, bool) {
 	} else if len(tf) > 0 {
 		last := f[len(f)-1]
 		if last != "-e" && last != "-x" && last != "--" {
-			f = append(f, tf...)
+			if len(tf) > 1 && slices.Contains(f, tf[0]) {
+				f = append(f, tf[len(tf)-1])
+			} else {
+				f = append(f, tf...)
+			}
 		}
 	}
 	return termF{bin: p, flags: f}, true
@@ -99,7 +104,7 @@ func parentTerm() (termF, bool) {
 		if err == nil {
 			n := strings.TrimSpace(string(b))
 			for _, t := range terms {
-				if t.bin == n {
+				if t.bin[:min(len(t.bin), 15)] == n {
 					if p, err := exec.LookPath(t.bin); err == nil {
 						return termF{bin: p, flags: t.flags}, true
 					}

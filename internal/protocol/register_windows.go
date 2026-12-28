@@ -44,18 +44,3 @@ func Register(path string) error {
 	comm := fmt.Sprintf(`"%s" open --pause-on-error "%%1"`, absp)
 	return cmdkey.SetStringValue("", comm)
 }
-
-func Unregister() error {
-	subkeys := []string{
-		protocolKeyPath + `\shell\open\command`,
-		protocolKeyPath + `\shell\open`,
-		protocolKeyPath + `\shell`,
-		protocolKeyPath,
-	}
-	for _, v := range subkeys {
-		if err := registry.DeleteKey(registry.CURRENT_USER, v); err != nil && !errors.Is(err, registry.ErrNotExist) {
-			return err
-		}
-	}
-	return nil
-}

@@ -2,6 +2,7 @@ package unlock
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"hushring/v1/internal/config"
@@ -68,13 +69,13 @@ func passPrompt(proj string) ([]byte, error) {
 }
 
 func ResolveAutoKey(cfg config.Config) ([]byte, error) {
-	if Available() {
-		k, err := Get(DefKeyring)
-		if err == nil && len(k) > 0 {
-			return k, nil
-		}
-		if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+	if raw, err := keyring.Get(service, DefKeyring); err == nil {
+		k, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
 			return nil, err
+		}
+		if len(k) > 0 {
+			return k, nil
 		}
 	}
 	keyfile := cfg.KeyfilePath
@@ -100,8 +101,6 @@ func ResolveAutoKey(cfg config.Config) ([]byte, error) {
 	return nil, ErrNoKeySource
 }
 
-// ResolveNonInteractiveKey resolves the daily key without prompting on stdin.
-// Returns ErrNoKeySource when only an interactive passphrase could satisfy cfg.
 func ResolveNonInteractiveKey(cfg config.Config) ([]byte, error) {
 	if cfg.RequirePassphrase {
 		return nil, ErrNoKeySource

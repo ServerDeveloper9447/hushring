@@ -30,8 +30,12 @@ func desktopFilePath() (string, error) {
 
 func escDeskExec(path string) (string, error) {
 	// this check took me about 3 nights to figure out
+	// add 1 more night
 	if strings.ContainsAny(path, "\r\n") {
-		return "", errors.New("gui path must not contain newlines")
+		return "", errors.New("path must not contain newlines")
+	}
+	if !strings.ContainsAny(path, " \t\"'\\><~|&;$*?#()`") {
+		return strings.ReplaceAll(path, "%", "%%"), nil
 	}
 	r := strings.NewReplacer(
 		`\`, `\\`,

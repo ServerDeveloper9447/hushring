@@ -24,6 +24,7 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 const VERSION = "1.0.0"
@@ -127,9 +128,32 @@ func main() {
 		Hidden:       true,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return fmt.Errorf("not implemented yet")
+			pause, err := cmd.Flags().GetBool("pause-on-error")
+			if err != nil {
+				return err
+			}
+			t, err := protocol.ParseArg(args[0])
+			if err == nil {
+				if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+					var l bool
+					l, err = protocol.LaunchInTerminal("", "open", "--pause-on-error", args[0])
+					if err == nil && l {
+						return nil
+					}
+				}
+				if err == nil {
+					err = tui.Run(cfg, &t)
+				}
+			}
+			if err != nil && pause && term.IsTerminal(int(os.Stdin.Fd())) {
+				fmt.Fprintf(os.Stderr, "Error: %v\nPress enter to close...", err)
+				_, _ = bufio.NewReader(os.Stdin).ReadBytes('\n')
+			}
+			return err
 		},
 	}
+	openCmd.Flags().Bool("pause-on-error", false, "")
+	openCmd.Flags().MarkHidden("pause-on-error")
 
 	initCmd := &cobra.Command{
 		Use:   "init <project>",

@@ -41,7 +41,7 @@ func Register(path string) error {
 		return err
 	}
 	defer cmdkey.Close()
-	comm := fmt.Sprintf(`"%s" open "%%1"`, absp)
+	comm := fmt.Sprintf(`"%s" open --pause-on-error "%%1"`, absp)
 	return cmdkey.SetStringValue("", comm)
 }
 

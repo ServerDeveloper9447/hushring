@@ -114,6 +114,7 @@ Third-party licenses and notices for bundled Go dependencies are listed in [THIR
 - Find bugs and logic fails in the code
 - .nsi installer file
 - install.sh
+- the tui
 
 ## HI (Human Intelligence) Usage Declaration
 - HI is used to actually create and edit the files and code in `internal/` except the test files

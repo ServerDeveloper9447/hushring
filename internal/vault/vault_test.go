@@ -328,3 +328,29 @@ func TestWithTxRollbackAndCommit(t *testing.T) {
 		t.Fatalf("COMMITTED: got %q (%v), want %q", got, err, "yes")
 	}
 }
+
+func TestInitWithPassphrase(t *testing.T) {
+	dir := t.TempDir()
+	if _, _, _, err := InitWithPassphrase(dir, "passapp", nil); err == nil {
+		t.Fatal("empty passphrase: expected error, got nil")
+	}
+
+	v, dek, rec, err := InitWithPassphrase(dir, "passapp", []byte("hunter2"))
+	if err != nil {
+		t.Fatalf("InitWithPassphrase: %v", err)
+	}
+	defer func() {
+		crypto.Zero(dek)
+		v.Close()
+	}()
+	if len(dek) == 0 || rec == "" {
+		t.Fatalf("expected non-empty DEK and recovery key, got len(dek)=%d rec=%q", len(dek), rec)
+	}
+	if err := v.Set(dek, "dev", "K", []byte("val")); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+
+	if _, _, _, err := InitWithPassphrase(dir, "passapp", []byte("other")); err == nil {
+		t.Fatal("duplicate project: expected error, got nil")
+	}
+}

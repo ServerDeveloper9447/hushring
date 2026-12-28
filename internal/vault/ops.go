@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"errors"
@@ -8,8 +9,11 @@ import (
 	"hushring/v1/internal/config"
 	"hushring/v1/internal/crypto"
 	"hushring/v1/internal/unlock"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/zalando/go-keyring"
 )
@@ -175,30 +179,11 @@ func Create(cfg config.Config, proj string, wantDEK bool) (*CreateResult, error)
 		}
 	}
 
-	recKey, err := crypto.GenerateRecoveryKey()
-	if err != nil {
-		return nil, err
-	}
-	recb := []byte(recKey)
-	defer crypto.Zero(recb)
-
-	v, created, err = Init(cfg.VaultDir, proj, daily, recb)
-	if err != nil {
-		return nil, err
-	}
-	if !created {
-		return nil, fmt.Errorf("project %q already exists at %s", proj, vaultPath)
-	}
 	var dek []byte
-	if wantDEK {
-		slot, err := v.GetSlot(crypto.DailySlot)
-		if err != nil {
-			return nil, err
-		}
-		dek, err = crypto.UnwrapDEK(slot, daily)
-		if err != nil {
-			return nil, err
-		}
+	var recKey string
+	v, dek, recKey, created, err = initVault(cfg.VaultDir, proj, daily, wantDEK)
+	if err != nil {
+		return nil, err
 	}
 
 	commit := func() error {
@@ -223,6 +208,199 @@ func Create(cfg config.Config, proj string, wantDEK bool) (*CreateResult, error)
 		Commit:       commit,
 		Rollback:     rollback,
 	}, nil
+}
+
+func initVault(vaultDir, proj string, daily []byte, wantDEK bool) (*Vault, []byte, string, bool, error) {
+	recKey, err := crypto.GenerateRecoveryKey()
+	if err != nil {
+		return nil, nil, "", false, err
+	}
+	recb := []byte(recKey)
+	defer crypto.Zero(recb)
+
+	v, created, err := Init(vaultDir, proj, daily, recb)
+	if err != nil {
+		return nil, nil, "", false, err
+	}
+	if !created {
+		v.Close()
+		vaultPath, _ := config.VaultPath(vaultDir, proj)
+		return nil, nil, "", false, fmt.Errorf("project %q already exists at %s", proj, vaultPath)
+	}
+	var dek []byte
+	if wantDEK {
+		slot, err := v.GetSlot(crypto.DailySlot)
+		if err != nil {
+			v.Close()
+			return nil, nil, "", true, err
+		}
+		dek, err = crypto.UnwrapDEK(slot, daily)
+		if err != nil {
+			v.Close()
+			return nil, nil, "", true, err
+		}
+	}
+	return v, dek, recKey, true, nil
+}
+
+func InitWithPassphrase(vaultDir, proj string, pass []byte) (*Vault, []byte, string, error) {
+	if len(pass) == 0 {
+		return nil, nil, "", errors.New("passphrase cannot be empty")
+	}
+	v, dek, recKey, created, err := initVault(vaultDir, proj, pass, true)
+	if err != nil {
+		if created {
+			if p, perr := config.VaultPath(vaultDir, proj); perr == nil {
+				_ = os.Remove(p)
+			}
+		}
+		return nil, nil, "", err
+	}
+	return v, dek, recKey, nil
+}
+
+type StagedBackup struct {
+	Dest     string
+	TempDir  string
+	tempPath string
+	Exists   bool
+	UpToDate bool
+}
+
+func (s *StagedBackup) Commit() error {
+	return os.Rename(s.tempPath, s.Dest)
+}
+
+func (s *StagedBackup) Cleanup() {
+	if s.TempDir != "" {
+		_ = os.RemoveAll(s.TempDir)
+		s.TempDir = ""
+	}
+}
+
+func fileSHA256(path string) ([sha256.Size]byte, error) {
+	var sum [sha256.Size]byte
+	f, err := os.Open(path)
+	if err != nil {
+		return sum, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return sum, err
+	}
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
+}
+
+// StageBackup snapshots v via VACUUM INTO a temp file beside the destination.
+// Callers must call Cleanup when done (and Commit to move it into place).
+func StageBackup(v *Vault, proj, expDir string) (*StagedBackup, error) {
+	dir, err := os.Stat(expDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("cannot find export directory %s", expDir)
+		}
+		return nil, err
+	}
+	if !dir.IsDir() {
+		return nil, errors.New("export path is not a directory")
+	}
+	dp := filepath.Join(expDir, proj+".bak")
+	dst, err := os.Stat(dp)
+	dstExists := err == nil
+	if dstExists && !dst.Mode().IsRegular() {
+		return nil, fmt.Errorf("backup path %s is not a regular file", dp)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	tmpDir, err := os.MkdirTemp(expDir, proj+".bak.*.tmp")
+	if err != nil {
+		return nil, fmt.Errorf("could not create temp file: %w", err)
+	}
+	s := &StagedBackup{
+		Dest:     dp,
+		TempDir:  tmpDir,
+		tempPath: filepath.Join(tmpDir, proj+".bak"),
+		Exists:   dstExists,
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			s.Cleanup()
+		}
+	}()
+
+	if err := v.Backup(s.tempPath); err != nil {
+		return nil, fmt.Errorf("cannot create backup: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(s.tempPath, 0o600); err != nil {
+			return nil, fmt.Errorf("could not set backup permissions: %w", err)
+		}
+	}
+	if dstExists {
+		srcf, err := os.Stat(s.tempPath)
+		if err != nil {
+			return nil, err
+		}
+		if srcf.Size() == dst.Size() {
+			sHash, err := fileSHA256(s.tempPath)
+			if err != nil {
+				return nil, err
+			}
+			dHash, err := fileSHA256(dp)
+			if err != nil {
+				return nil, err
+			}
+			s.UpToDate = sHash == dHash
+		}
+	}
+	ok = true
+	return s, nil
+}
+
+func InspectBackup(bakPath string) (string, *Vault, []string, map[string][]SecretEntry, error) {
+	info, err := os.Stat(bakPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil, nil, nil, fmt.Errorf("cannot find %s", bakPath)
+		}
+		return "", nil, nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil, nil, nil, errors.New("backup path is not a regular file")
+	}
+	proj, ok := strings.CutSuffix(strings.ToLower(filepath.Base(bakPath)), ".bak")
+	if !ok {
+		return "", nil, nil, nil, errors.New("backup file must end in .bak")
+	}
+	if err := config.ValidateName(proj); err != nil {
+		return "", nil, nil, nil, fmt.Errorf("invalid project name %q: %w", proj, err)
+	}
+	bv, err := OpenPath(bakPath)
+	if err != nil {
+		return "", nil, nil, nil, err
+	}
+	envs, err := bv.ListEnvs()
+	if err != nil {
+		bv.Close()
+		return "", nil, nil, nil, err
+	}
+	keysByEnv := make(map[string][]SecretEntry, len(envs))
+	for _, e := range envs {
+		keys, err := bv.ListKeys(e)
+		if err != nil {
+			bv.Close()
+			return "", nil, nil, nil, err
+		}
+		if len(keys) > 0 {
+			keysByEnv[e] = keys
+		}
+	}
+	return proj, bv, envs, keysByEnv, nil
 }
 
 func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs []string, keysByEnv map[string][]SecretEntry, recoveryKey []byte) (*ImportResult, error) {

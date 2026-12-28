@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -12,13 +11,12 @@ import (
 	"hushring/v1/internal/crypto"
 	"hushring/v1/internal/envfile"
 	"hushring/v1/internal/protocol"
+	"hushring/v1/internal/tui"
 	"hushring/v1/internal/unlock"
 	"hushring/v1/internal/vault"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -62,25 +60,6 @@ func readSec(cmd *cobra.Command) ([]byte, error) {
 		return bytes.TrimRight(b, "\r\n"), nil
 	}
 	return unlock.PromptPass("Enter secret (does not writeback): ")
-}
-
-func readerSHA256(r io.Reader) ([sha256.Size]byte, error) {
-	var sum [sha256.Size]byte
-	h := sha256.New()
-	if _, err := io.Copy(h, r); err != nil {
-		return sum, err
-	}
-	copy(sum[:], h.Sum(nil))
-	return sum, nil
-}
-
-func fileSHA256(path string) ([sha256.Size]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return [sha256.Size]byte{}, err
-	}
-	defer f.Close()
-	return readerSHA256(f)
 }
 
 func printKeyTable(header string, keys []vault.SecretEntry) {
@@ -133,7 +112,7 @@ func main() {
 				fmt.Println("v" + VERSION)
 			}
 			if len(args) == 0 && cmd.Flags().NFlag() == 0 && cmd.InheritedFlags().NFlag() == 0 {
-				return cmd.Help()
+				return tui.Run(cfg, nil)
 			}
 			return nil
 		},
@@ -672,28 +651,8 @@ func main() {
 			if len(args) == 2 && args[1] != "" {
 				exp = args[1]
 			}
-			dir, err := os.Stat(exp)
-			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					return fmt.Errorf("cannot find export directory %s", exp)
-				}
-				return err
-			}
-			if !dir.IsDir() {
-				return errors.New("export path is not a directory")
-			}
 			force, err := cmd.Flags().GetBool("force")
 			if err != nil {
-				return err
-			}
-			dp := filepath.Join(exp, proj+".bak")
-			dst, err := os.Stat(dp)
-			dstflag := err == nil
-			if err == nil {
-				if !dst.Mode().IsRegular() {
-					return fmt.Errorf("backup path %s is not a regular file", dp)
-				}
-			} else if !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 			v, err := vault.Open(cfg.VaultDir, proj)
@@ -704,45 +663,22 @@ func main() {
 				return err
 			}
 			defer v.Close()
-			tmp, err := os.MkdirTemp(exp, proj+".bak.*.tmp")
+			staged, err := vault.StageBackup(v, proj, exp)
 			if err != nil {
-				return fmt.Errorf("could not create temp file: %w", err)
+				return err
 			}
-			defer os.RemoveAll(tmp)
-			tmppath := filepath.Join(tmp, proj+".bak")
-			if err := v.Backup(tmppath); err != nil {
-				return fmt.Errorf("cannot create backup: %w", err)
-			}
-			if runtime.GOOS != "windows" {
-				if err := os.Chmod(tmppath, 0o600); err != nil {
-					return fmt.Errorf("could not set backup permissions: %w", err)
+			defer staged.Cleanup()
+			if staged.Exists && !force {
+				if staged.UpToDate {
+					fmt.Printf("Backup at %s is already up to date\n", staged.Dest)
+					return nil
 				}
+				return fmt.Errorf("backup already exists at %s and mismatches current vault (use --force to overwrite)", staged.Dest)
 			}
-			if dstflag && !force {
-				srcf, err := os.Stat(tmppath)
-				if err != nil {
-					return err
-				}
-				if srcf.Size() == dst.Size() {
-					sHash, err := fileSHA256(tmppath)
-					if err != nil {
-						return err
-					}
-					dHash, err := fileSHA256(dp)
-					if err != nil {
-						return err
-					}
-					if sHash == dHash {
-						fmt.Printf("Backup at %s is already up to date\n", dp)
-						return nil
-					}
-				}
-				return fmt.Errorf("backup already exists at %s and mismatches current vault (use --force to overwrite)", dp)
-			}
-			if err := os.Rename(tmppath, dp); err != nil {
+			if err := staged.Commit(); err != nil {
 				return fmt.Errorf("could not save backup: %w", err)
 			}
-			boldGreenf("Exported backup for %s to %s\n", proj, dp)
+			boldGreenf("Exported backup for %s to %s\n", proj, staged.Dest)
 			return nil
 		},
 	}
@@ -755,27 +691,15 @@ func main() {
 		Args:         cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bak := args[0]
-			info, err := os.Stat(bak)
-			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					return fmt.Errorf("cannot find %s", bak)
-				}
-				return err
-			}
-			if !info.Mode().IsRegular() {
-				return errors.New("file is not a regular file")
-			}
-			proj, ok := strings.CutSuffix(strings.ToLower(filepath.Base(bak)), ".bak")
-			if !ok {
-				return errors.New("backup file must end in .bak")
-			}
-			if err := config.ValidateName(proj); err != nil {
-				return fmt.Errorf("invalid project name %q: %w", proj, err)
-			}
 			force, err := cmd.Flags().GetBool("force")
 			if err != nil {
 				return err
 			}
+			proj, v, envs, keysByEnv, err := vault.InspectBackup(bak)
+			if err != nil {
+				return err
+			}
+			defer v.Close()
 			projects, err := vault.ListProjects(cfg.VaultDir)
 			if err != nil {
 				return fmt.Errorf("cannot list existing projects: %w", err)
@@ -784,26 +708,10 @@ func main() {
 			if exists && !force {
 				return fmt.Errorf("project %s already exists (use --force to overwrite)", proj)
 			}
-			v, err := vault.OpenPath(bak)
-			if err != nil {
-				return err
-			}
-			defer v.Close()
-			envs, err := v.ListEnvs()
-			if err != nil {
-				return err
-			}
-			keysByEnv := make(map[string][]vault.SecretEntry, len(envs))
 			for _, e := range envs {
-				keys, err := v.ListKeys(e)
-				if err != nil {
-					return err
+				if keys := keysByEnv[e]; len(keys) > 0 {
+					printKeyTable(fmt.Sprintf("Keys for %s/%s:", bak, e), keys)
 				}
-				if len(keys) == 0 {
-					continue
-				}
-				keysByEnv[e] = keys
-				printKeyTable(fmt.Sprintf("Keys for %s/%s:", bak, e), keys)
 			}
 			if exists {
 				_, err = confirmDangerousCommand(fmt.Sprintf("Project %q already exists; matching keys will be overwritten. Continue? (y/N): ", proj))

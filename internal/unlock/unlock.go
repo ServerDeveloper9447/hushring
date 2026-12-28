@@ -100,12 +100,11 @@ func ResolveAutoKey(cfg config.Config) ([]byte, error) {
 	return nil, ErrNoKeySource
 }
 
-func ResolveKey(cfg config.Config, project string) ([]byte, error) {
-	if err := config.ValidateName(project); err != nil {
-		return nil, err
-	}
+// ResolveNonInteractiveKey resolves the daily key without prompting on stdin.
+// Returns ErrNoKeySource when only an interactive passphrase could satisfy cfg.
+func ResolveNonInteractiveKey(cfg config.Config) ([]byte, error) {
 	if cfg.RequirePassphrase {
-		return passPrompt(project)
+		return nil, ErrNoKeySource
 	}
 
 	keyfile := cfg.KeyfilePath
@@ -119,11 +118,7 @@ func ResolveKey(cfg config.Config, project string) ([]byte, error) {
 
 	switch cfg.UnlockMode {
 	case config.UnlockModeAuto:
-		k, err := ResolveAutoKey(cfg)
-		if errors.Is(err, ErrNoKeySource) {
-			return passPrompt(project)
-		}
-		return k, err
+		return ResolveAutoKey(cfg)
 	case config.UnlockModeKeyring:
 		k, err := Get(DefKeyring)
 		if err != nil {
@@ -145,8 +140,20 @@ func ResolveKey(cfg config.Config, project string) ([]byte, error) {
 		}
 		return []byte(v), nil
 	case config.UnlockModePrompt:
-		return passPrompt(project)
+		return nil, ErrNoKeySource
 	default:
 		return nil, fmt.Errorf("unknown unlock mode %q", cfg.UnlockMode)
 	}
+}
+
+func ResolveKey(cfg config.Config, project string) ([]byte, error) {
+	if err := config.ValidateName(project); err != nil {
+		return nil, err
+	}
+	k, err := ResolveNonInteractiveKey(cfg)
+	if errors.Is(err, ErrNoKeySource) &&
+		(cfg.RequirePassphrase || cfg.UnlockMode == config.UnlockModeAuto || cfg.UnlockMode == config.UnlockModePrompt) {
+		return passPrompt(project)
+	}
+	return k, err
 }

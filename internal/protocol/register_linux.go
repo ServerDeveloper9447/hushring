@@ -85,7 +85,7 @@ func Register(path string) error {
 	}
 	resp := fmt.Sprintf(`[Desktop Entry]
 Name=HushRing
-Exec=%s %%u
+Exec=%s open %%u
 Type=Application
 NoDisplay=true
 Terminal=true

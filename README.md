@@ -12,7 +12,7 @@ HushRing is a local-first secret manager written in Go, which writes the encrypt
 - **Envelope encryption:** a vault always has its DEK (a 32-byte XChaCha20-Poly1305 encryption key) encrypted to slots via Argon2id:
   - **Slot 1 (`daily`):** uses OS keyring, a keyfile (`0400`), `HUSHRING_MASTER_KEY`, or an interactive passphrase prompt.
   - **Slot 2 (`recovery`):** contains an offsite recovery key generated automatically by `init`.
-- **Statically linked binaries:** consists of a CLI called `cmd/hushring` and optionally GUI (`cmd/hushring-gui`) built with `gogpu/ui`.
+- **Statically linked binaries:** consists of a CLI cum TUI called `cmd/hushring`
 - **Plain `.env` loader too:** if a `.env` file has no `hush://` references, `hushring run` skips vault unlocking and the OS keyring completely and works as a regular `.env` injector with no setup or keys needed.
 
 ## CLI Usage
@@ -74,8 +74,7 @@ DELETE "OLD_TOKEN"
 
 ```
 cmd/
-  hushring/       # CLI (done)
-  hushring-gui/   # Desktop GUI (gogpu/ui mock)
+  hushring/       # CLI cum TUI (done)
 internal/
   config/         # JSON & OS paths (done)
   crypto/         # XChaCha20-Poly1305, Argon2id, envelope key slots, Zero (done)
@@ -99,9 +98,6 @@ go test ./...
 
 # build & run CLI
 go run ./cmd/hushring
-
-# build & run GUI
-go run ./cmd/hushring-gui
 ```
 
 ## License
@@ -112,7 +108,6 @@ Third-party licenses and notices for bundled Go dependencies are listed in [THIR
 
 ## AI Usage Declaration
 - AI is used to generate all the test files only
-- The current mock GUI is generated with AI
 - Design the folder structure, files and what each file would have
 - Brainstorming edge cases
 - AI has not touched the actual business logic in `internal/` in any way, shape or form. You may fight me on it but remember, a language's syntax and logic stays the same for both human and ai.

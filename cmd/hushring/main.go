@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -96,27 +97,24 @@ func printKeyTable(header string, keys []vault.SecretEntry) {
 	fmt.Println()
 }
 
-func main() {
-	if len(os.Args[1:]) == 0 {
-		path, err := exec.LookPath("hushring-gui")
-		if err != nil {
-			fmt.Println("Run this command with --help to see all commands.")
-			os.Exit(1)
-		}
-		cmd := exec.Command(path)
-		cmd.Stdin = nil
-		cmd.Stdout = nil
-		cmd.Stderr = nil
-		if err := cmd.Start(); err != nil {
-			fmt.Fprintf(os.Stderr, "Cannot launch hushring-gui: %v\n", err)
-			os.Exit(1)
-		}
-		if err = cmd.Process.Release(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
+func confirmDangerousCommand(prompt string) (bool, error) {
+	scn := bufio.NewScanner(os.Stdin)
+	boldRedf("%s", prompt)
+	if !scn.Scan() {
+		return false, errors.New("aborted")
 	}
+	input := strings.ToLower(strings.TrimSpace(scn.Text()))
+	switch input {
+	case "", "n", "no":
+		return false, errors.New("aborted")
+	case "y", "yes":
+		return true, nil
+	default:
+		return false, errors.New("invalid option")
+	}
+}
+
+func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Cannot load config: %v\n", err)
@@ -134,10 +132,25 @@ func main() {
 			if ver {
 				fmt.Println("v" + VERSION)
 			}
+			if len(args) == 0 && cmd.Flags().NFlag() == 0 && cmd.InheritedFlags().NFlag() == 0 {
+				return cmd.Help()
+			}
 			return nil
 		},
 	}
 	root.Flags().BoolP("version", "v", false, "Shows HushRing version")
+
+	// hidden for a reason bruh.
+	openCmd := &cobra.Command{
+		Use:          "open <hush:// url>",
+		Short:        "Opens a project using hush url in TUI",
+		Args:         cobra.ExactArgs(1),
+		Hidden:       true,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return fmt.Errorf("not implemented yet")
+		},
+	}
 
 	initCmd := &cobra.Command{
 		Use:   "init <project>",
@@ -180,18 +193,22 @@ func main() {
 	// optional btw. the gui still works without it.
 	regTuiCmd := &cobra.Command{
 		Use:          "register",
-		Short:        "Registers the hush:// protocol for the TUI (Optional)",
+		Short:        "Registers the hush:// protocol for the TUI (Only run this manually if you know what you're doing)",
 		Args:         cobra.NoArgs,
+		Hidden:       true,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if path, err := os.Executable(); err == nil {
+				if strings.Contains(path, "go-build") {
+					return errors.New("refusing to register a temporary go-run binary")
+				}
 				if err := protocol.Register(path); err != nil {
 					return fmt.Errorf("couldn't register hush:// handler: %w", err)
 				}
-				boldGreenf("hush:// handler registered successfully\n")
+				boldGreenf("hush:// handler registered successfully for %s\n", path)
 				return nil
 			} else {
-				return errors.New("cannot find hushring-gui on path")
+				return err
 			}
 		},
 	}
@@ -260,7 +277,6 @@ func main() {
 			if err := config.ValidateName(args[1]); err != nil {
 				return errors.New("invalid env name")
 			}
-			scn := bufio.NewScanner(os.Stdin)
 			entries, err := envfile.ParseFile(args[2])
 			if err != nil {
 				return err
@@ -268,15 +284,11 @@ func main() {
 			if err := envfile.CheckNoRefs(entries); err != nil {
 				return err
 			}
-			boldRedf("This will overwrite any existing keys for %s/%s (if any. Safe to run first time). Continue? [y/N]: ", args[0], args[1])
-			if !scn.Scan() {
-				return errors.New("aborted")
+			con, err := confirmDangerousCommand(fmt.Sprintf("This will overwrite any existing keys for %s/%s (if any. Safe to run first time). Continue? [y/N]: ", args[0], args[1]))
+			if err != nil {
+				return err
 			}
-			input := strings.ToLower(strings.TrimSpace(scn.Text()))
-			switch input {
-			case "", "n", "no":
-				return errors.New("aborted")
-			case "y", "yes":
+			if con {
 				v, dek, err := vault.Unlock(cfg, args[0])
 				if err != nil {
 					return err
@@ -295,10 +307,8 @@ func main() {
 					return err
 				}
 				boldGreenf("Imported %d keys into %s/%s\n", len(entries), args[0], args[1])
-				return nil
-			default:
-				return errors.New("invalid option")
 			}
+			return nil
 		},
 	}
 
@@ -491,6 +501,9 @@ func main() {
 					envmap[e.Name] = e.Raw
 					continue
 				}
+				if e.Ref.Env == protocol.EnvPlaceholder && target != "" {
+					usedTarget = true
+				}
 				kv, ok := vaults[e.Ref.Project]
 				if !ok {
 					v, dek, err := vault.Unlock(cfg, e.Ref.Project)
@@ -511,7 +524,6 @@ func main() {
 				if envName == protocol.EnvPlaceholder {
 					if target != "" {
 						envName = target
-						usedTarget = true
 					} else {
 						envName = cfg.DefaultEnv
 						if !warnDef {
@@ -582,28 +594,17 @@ func main() {
 			if f.IsDir() {
 				return errors.New("provided project path is a directory")
 			}
-			scn := bufio.NewScanner(os.Stdin)
-			boldRedf("This command will delete all envs and keys of %s. Continue? (y/N): ", args[0])
-			if !scn.Scan() {
-				return errors.New("aborted")
+			con, err := confirmDangerousCommand(fmt.Sprintf("This command will delete all envs and keys of %s. Continue? (y/N): ", args[0]))
+			if err != nil {
+				return err
 			}
-			input := strings.ToLower(strings.TrimSpace(scn.Text()))
-			switch input {
-			case "", "n", "no":
-				return errors.New("aborted")
-			case "y", "yes":
-				v, err := config.VaultPath(cfg.VaultDir, args[0])
-				if err != nil {
-					return err
-				}
+			if con {
 				if err := os.Remove(v); err != nil {
 					return fmt.Errorf("cannot remove project %s: %w", args[0], err)
 				}
 				boldRedf("Project %s removed\n", args[0])
-				return nil
-			default:
-				return errors.New("invalid option")
 			}
+			return nil
 		},
 	}
 
@@ -631,16 +632,11 @@ func main() {
 			if !slices.Contains(envs, args[1]) {
 				return fmt.Errorf("env %s of project %s not found", args[1], args[0])
 			}
-			scn := bufio.NewScanner(os.Stdin)
-			boldRedf("This command will delete all keys of %s. Continue? (y/N): ", args[1])
-			if !scn.Scan() {
-				return errors.New("aborted")
+			con, err := confirmDangerousCommand(fmt.Sprintf("This command will delete all keys of %s. Continue? (y/N): ", args[1]))
+			if err != nil {
+				return err
 			}
-			input := strings.ToLower(strings.TrimSpace(scn.Text()))
-			switch input {
-			case "", "n", "no":
-				return errors.New("aborted")
-			case "y", "yes":
+			if con {
 				keys, err := v.ListKeys(args[1])
 				if err != nil {
 					return err
@@ -657,10 +653,8 @@ func main() {
 					return fmt.Errorf("couldn't delete env: %w", err)
 				}
 				boldRedf("Deleted env %s (%d keys) from %s\n", args[1], len(keys), args[0])
-				return nil
-			default:
-				return errors.New("invalid option")
 			}
+			return nil
 		},
 	}
 
@@ -678,10 +672,6 @@ func main() {
 			if len(args) == 2 && args[1] != "" {
 				exp = args[1]
 			}
-			path, err := config.VaultPath(cfg.VaultDir, proj)
-			if err != nil {
-				return err
-			}
 			dir, err := os.Stat(exp)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
@@ -692,76 +682,66 @@ func main() {
 			if !dir.IsDir() {
 				return errors.New("export path is not a directory")
 			}
-			src, err := os.Open(path)
+			force, err := cmd.Flags().GetBool("force")
+			if err != nil {
+				return err
+			}
+			dp := filepath.Join(exp, proj+".bak")
+			dst, err := os.Stat(dp)
+			dstflag := err == nil
+			if err == nil {
+				if !dst.Mode().IsRegular() {
+					return fmt.Errorf("backup path %s is not a regular file", dp)
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			v, err := vault.Open(cfg.VaultDir, proj)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					return fmt.Errorf("project %s does not exist", proj)
 				}
 				return err
 			}
-			defer src.Close()
-			force, err := cmd.Flags().GetBool("force")
-			if err != nil {
-				return err
-			}
-			srcf, err := src.Stat()
-			if err != nil {
-				return err
-			}
-			dp := filepath.Join(exp, proj+".bak")
-			if dst, err := os.Stat(dp); err == nil {
-				if !dst.Mode().IsRegular() {
-					return fmt.Errorf("backup path %s is not a regular file", dp)
-				}
-				if !force {
-					if srcf.Size() == dst.Size() {
-						sHash, err := readerSHA256(src)
-						if err != nil {
-							return err
-						}
-						dHash, err := fileSHA256(dp)
-						if err != nil {
-							return err
-						}
-						if sHash == dHash {
-							fmt.Printf("Backup at %s is already up to date\n", dp)
-							return nil
-						}
-					}
-					return fmt.Errorf("backup already exists at %s and mismatches current vault (use --force to overwrite)", dp)
-				}
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			tmp, err := os.CreateTemp(exp, proj+".bak.*.tmp")
+			defer v.Close()
+			tmp, err := os.MkdirTemp(exp, proj+".bak.*.tmp")
 			if err != nil {
 				return fmt.Errorf("could not create temp file: %w", err)
 			}
-			tmppath := tmp.Name()
-			ok, closed := false, false
-			defer func() {
-				if !closed {
-					tmp.Close()
-				}
-				if !ok {
-					os.Remove(tmppath)
-				}
-			}()
-			if _, err := io.Copy(tmp, src); err != nil {
-				return fmt.Errorf("could not create backup: %w", err)
+			defer os.RemoveAll(tmp)
+			tmppath := filepath.Join(tmp, proj+".bak")
+			if err := v.Backup(tmppath); err != nil {
+				return fmt.Errorf("cannot create backup: %w", err)
 			}
-			if err := tmp.Sync(); err != nil {
-				return fmt.Errorf("could not sync backup: %w", err)
+			if runtime.GOOS != "windows" {
+				if err := os.Chmod(tmppath, 0o600); err != nil {
+					return fmt.Errorf("could not set backup permissions: %w", err)
+				}
 			}
-			err = tmp.Close()
-			closed = true
-			if err != nil {
-				return err
+			if dstflag && !force {
+				srcf, err := os.Stat(tmppath)
+				if err != nil {
+					return err
+				}
+				if srcf.Size() == dst.Size() {
+					sHash, err := fileSHA256(tmppath)
+					if err != nil {
+						return err
+					}
+					dHash, err := fileSHA256(dp)
+					if err != nil {
+						return err
+					}
+					if sHash == dHash {
+						fmt.Printf("Backup at %s is already up to date\n", dp)
+						return nil
+					}
+				}
+				return fmt.Errorf("backup already exists at %s and mismatches current vault (use --force to overwrite)", dp)
 			}
 			if err := os.Rename(tmppath, dp); err != nil {
 				return fmt.Errorf("could not save backup: %w", err)
 			}
-			ok = true
 			boldGreenf("Exported backup for %s to %s\n", proj, dp)
 			return nil
 		},
@@ -782,8 +762,8 @@ func main() {
 				}
 				return err
 			}
-			if info.IsDir() {
-				return errors.New("backup path is a directory")
+			if !info.Mode().IsRegular() {
+				return errors.New("file is not a regular file")
 			}
 			proj, ok := strings.CutSuffix(strings.ToLower(filepath.Base(bak)), ".bak")
 			if !ok {
@@ -825,23 +805,13 @@ func main() {
 				keysByEnv[e] = keys
 				printKeyTable(fmt.Sprintf("Keys for %s/%s:", bak, e), keys)
 			}
-			scn := bufio.NewScanner(os.Stdin)
 			if exists {
-				boldRedf("Project %q already exists; matching keys will be overwritten. Continue? (y/N): ", proj)
+				_, err = confirmDangerousCommand(fmt.Sprintf("Project %q already exists; matching keys will be overwritten. Continue? (y/N): ", proj))
 			} else {
-				fmt.Print("This will create a new vault with new recovery key. Continue? (y/N): ")
+				_, err = confirmDangerousCommand("This will create a new vault with new recovery key. Continue? (y/N): ")
 			}
-			if !scn.Scan() {
-				return errors.New("aborted")
-			}
-			switch strings.ToLower(strings.TrimSpace(scn.Text())) {
-			case "", "n", "no":
-				return errors.New("aborted")
-			case "y", "yes":
-			// this block without return goes to execute next code after switch
-			// can you believe it?
-			default:
-				return errors.New("invalid choice")
+			if err != nil {
+				return err
 			}
 			recv, err := unlock.PromptPass("Enter recovery key for backup: ")
 			if err != nil {
@@ -911,7 +881,7 @@ func main() {
 		italic("{{.Short}}"),
 	)
 	root.SetUsageTemplate(tmpl)
-	root.AddCommand(initCmd, regTuiCmd, listCmd, importCmd, applyCmd, addCmd, updateCmd, setCmd, deleteCmd, runCmd, deleteProjCmd, deleteEnvCmd, exportBakCmd, importBakCmd)
+	root.AddCommand(openCmd, initCmd, regTuiCmd, listCmd, importCmd, applyCmd, addCmd, updateCmd, setCmd, deleteCmd, runCmd, deleteProjCmd, deleteEnvCmd, exportBakCmd, importBakCmd)
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}

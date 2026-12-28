@@ -145,13 +145,12 @@ uninstall_linux() {
 	data_home="$(resolve_data_home)"
 
 	local removed=0
-	for bin in "${install_dir}/hushring" "${install_dir}/hushring-gui"; do
-		if [ -e "$bin" ] || [ -L "$bin" ]; then
-			rm -f -- "$bin"
-			echo "Removed $bin"
-			removed=1
-		fi
-	done
+	local bin="${install_dir}/hushring"
+	if [ -e "$bin" ] || [ -L "$bin" ]; then
+		rm -f -- "$bin"
+		echo "Removed $bin"
+		removed=1
+	fi
 
 	local desktop="${data_home}/applications/hushring.desktop"
 	if [ -e "$desktop" ] || [ -L "$desktop" ]; then

@@ -182,7 +182,7 @@ func TestListProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListProjects: %v", err)
 	}
-	want := []string{"a", "a.1", "cap", "mixed", "zeta"}
+	want := []string{"a", "a.1", "zeta"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

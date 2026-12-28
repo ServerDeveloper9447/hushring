@@ -203,6 +203,11 @@ func (v *Vault) GetSlot(name crypto.SlotType) (crypto.KeySlot, error) {
 	return slot, nil
 }
 
+func (v *Vault) Backup(dest string) error {
+	_, err := v.db.Exec("VACUUM INTO ?", dest)
+	return err
+}
+
 func ListProjects(dir string) ([]string, error) {
 	ets, err := os.ReadDir(dir)
 	if err != nil {
@@ -214,11 +219,13 @@ func ListProjects(dir string) ([]string, error) {
 	var projs []string
 	for _, e := range ets {
 		if !e.IsDir() {
-			n, ok := strings.CutSuffix(strings.ToLower(e.Name()), ".db")
-			if !ok || n == "" {
+			n, ok := strings.CutSuffix(e.Name(), ".db")
+			if !ok || n == "" || n != strings.ToLower(n) {
 				continue
 			}
-			projs = append(projs, n)
+			if !slices.Contains(projs, n) {
+				projs = append(projs, n)
+			}
 		}
 	}
 	slices.Sort(projs)

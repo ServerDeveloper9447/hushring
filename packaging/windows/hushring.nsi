@@ -73,7 +73,7 @@ Section "${APP_NAME}" SecApp
   ; Register hush:// protocol handler (HKCU, no UAC)
   WriteRegStr HKCU "${PROTO_KEY}" "" "URL:HushRing Protocol"
   WriteRegStr HKCU "${PROTO_KEY}" "URL Protocol" ""
-  WriteRegStr HKCU "${PROTO_KEY}\shell\open\command" "" '"$INSTDIR\hushring.exe" "%1"'
+  WriteRegStr HKCU "${PROTO_KEY}\shell\open\command" "" '"$INSTDIR\hushring.exe" open "%1"'
 
   WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -95,19 +95,14 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing"
-  !insertmacro CheckNotRunning "$INSTDIR\hushring-gui.exe" "HushRing"
   !insertmacro EditPath remove
 
   ; Only remove hush:// if it still points at this install
   ReadRegStr $1 HKCU "${PROTO_KEY}\shell\open\command" ""
-  StrCmp $1 '"$INSTDIR\hushring.exe" "%1"' remove_proto
-  StrCmp $1 '"$INSTDIR\hushring-gui.exe" "%1"' remove_proto skip_proto_remove
-  remove_proto:
+  StrCmp $1 '"$INSTDIR\hushring.exe" open "%1"' 0 +2
     DeleteRegKey HKCU "${PROTO_KEY}"
-  skip_proto_remove:
 
   Delete "$INSTDIR\hushring.exe"
-  Delete "$INSTDIR\hushring-gui.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
   Delete "$INSTDIR\Uninstall.exe"

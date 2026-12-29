@@ -122,4 +122,5 @@ Third-party licenses and notices for bundled Go dependencies are listed in [THIR
 - final review, testing and manual approval of each commit
 - fix bugs and logic fails in the code found by AI
 - copying release.yml from my other project and modifying it
+- fixing the bugs from ai in tui, install.sh and .nsi installer file
 - fighting with the internal urge to use AI

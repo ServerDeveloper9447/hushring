@@ -16,7 +16,7 @@ import (
 var ErrNoTerminal = errors.New("no supported terminal found (set $TERMINAL)")
 
 type termF struct {
-	bin  string
+	bin   string
 	flags []string
 }
 

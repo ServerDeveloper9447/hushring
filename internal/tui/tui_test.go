@@ -501,3 +501,96 @@ func TestViewHeightAndResponsiveLayout(t *testing.T) {
 		t.Fatalf("single over-wide tab not truncated to 24 cols (width=%d): %q", lipgloss.Width(single), single)
 	}
 }
+
+func TestImportBackupPassphraseMode(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.RequirePassphrase = true
+	cfg.UnlockMode = config.UnlockModePrompt
+
+	srcPass := []byte("src-pass")
+	srcV, srcDEK, recKey, err := vault.InitWithPassphrase(cfg.VaultDir, "passbak", srcPass)
+	if err != nil {
+		t.Fatalf("InitWithPassphrase: %v", err)
+	}
+	if err := srcV.Set(srcDEK, "prod", "SECRET", []byte("orig")); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	crypto.Zero(srcDEK)
+
+	expDir := t.TempDir()
+	staged, err := vault.StageBackup(srcV, "passbak", expDir)
+	if err != nil {
+		srcV.Close()
+		t.Fatalf("StageBackup: %v", err)
+	}
+	if err := staged.Commit(); err != nil {
+		staged.Cleanup()
+		srcV.Close()
+		t.Fatalf("Commit backup: %v", err)
+	}
+	staged.Cleanup()
+	srcV.Close()
+	bakPath := staged.Dest
+
+	if err := os.Remove(filepath.Join(cfg.VaultDir, "passbak.db")); err != nil {
+		t.Fatalf("Remove source db: %v", err)
+	}
+
+	// Import into a brand-new vault in passphrase mode.
+	m := newModel(cfg, nil)
+	defer m.lockVault()
+	m.openForm(formImportBak, "Import", "", []fieldSpec{
+		{label: "Backup path", initial: bakPath},
+		{label: "Recovery key", secret: true},
+	}, "")
+	if err := m.runImportBackup(bakPath, []byte(recKey)); err != nil {
+		t.Fatalf("runImportBackup new: %v", err)
+	}
+	if m.screen != screenForm || m.form != formImportBakPass || len(m.inputs) != 2 {
+		t.Fatalf("expected 2-field formImportBakPass, got screen=%v form=%v inputs=%d", m.screen, m.form, len(m.inputs))
+	}
+
+	m.inputs[0].SetValue("new-pass")
+	m.inputs[1].SetValue("mismatch")
+	m.submitForm()
+	if m.screen != screenForm || m.form != formImportBakPass || m.pendingImport == nil || !m.statusErr {
+		t.Fatalf("mismatch should keep form open: screen=%v form=%v pending=%v statusErr=%v status=%q", m.screen, m.form, m.pendingImport, m.statusErr, m.status)
+	}
+
+	m.inputs[0].SetValue("new-pass")
+	m.inputs[1].SetValue("new-pass")
+	m.submitForm()
+	if m.screen != screenRecovery || m.pendingImport != nil || m.recKey == "" {
+		t.Fatalf("expected recovery screen after new passphrase import: screen=%v pending=%v status=%q", m.screen, m.pendingImport, m.status)
+	}
+	m.updateRecovery(tea.KeyMsg{Type: tea.KeyEnter})
+
+	// Import into the existing vault: confirm -> wrong passphrase keeps form open -> right passphrase succeeds.
+	m.reloadProjects()
+	m.openForm(formImportBak, "Import", "", []fieldSpec{
+		{label: "Backup path", initial: bakPath},
+		{label: "Recovery key", secret: true},
+	}, "")
+	if err := m.runImportBackup(bakPath, []byte(recKey)); err != nil {
+		t.Fatalf("runImportBackup existing: %v", err)
+	}
+	if m.screen != screenConfirm {
+		t.Fatalf("expected confirm screen, got %v", m.screen)
+	}
+	m.updateConfirm(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if m.screen != screenForm || m.form != formImportBakPass || len(m.inputs) != 1 {
+		t.Fatalf("expected 1-field formImportBakPass, got screen=%v form=%v inputs=%d", m.screen, m.form, len(m.inputs))
+	}
+
+	m.inputs[0].SetValue("wrong-pass")
+	m.submitForm()
+	if m.screen != screenForm || m.form != formImportBakPass || m.pendingImport == nil || !m.statusErr {
+		t.Fatalf("wrong passphrase should keep form open: screen=%v form=%v pending=%v status=%q", m.screen, m.form, m.pendingImport, m.status)
+	}
+
+	m.inputs[0].SetValue("new-pass")
+	m.submitForm()
+	if m.screen != screenProjects || m.pendingImport != nil || m.statusErr {
+		t.Fatalf("existing passphrase import failed: screen=%v pending=%v statusErr=%v status=%q", m.screen, m.pendingImport, m.statusErr, m.status)
+	}
+}

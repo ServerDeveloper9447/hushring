@@ -19,14 +19,14 @@ var (
 	dngCol  = lipgloss.Color("#E06C75")
 	warnCol = lipgloss.Color("#D8A657")
 
-	borderStyle = lipgloss.NewStyle().Foreground(bdrCol)
-	titleStyle  = lipgloss.NewStyle().Bold(true).Foreground(txt)
-	accentStyle = lipgloss.NewStyle().Bold(true).Foreground(accent)
-	secStyle    = lipgloss.NewStyle().Foreground(txtSec)
-	dimStyle    = lipgloss.NewStyle().Foreground(txtDim)
-	errStyle    = lipgloss.NewStyle().Foreground(dngCol)
-	warnStyle   = lipgloss.NewStyle().Bold(true).Foreground(warnCol)
-	selRowStyle = lipgloss.NewStyle().Bold(true).Foreground(txt)
+	borderStyle     = lipgloss.NewStyle().Foreground(bdrCol)
+	titleStyle      = lipgloss.NewStyle().Bold(true).Foreground(txt)
+	accentStyle     = lipgloss.NewStyle().Bold(true).Foreground(accent)
+	secStyle        = lipgloss.NewStyle().Foreground(txtSec)
+	dimStyle        = lipgloss.NewStyle().Foreground(txtDim)
+	errStyle        = lipgloss.NewStyle().Foreground(dngCol)
+	warnStyle       = lipgloss.NewStyle().Bold(true).Foreground(warnCol)
+	selRowStyle     = lipgloss.NewStyle().Bold(true).Foreground(txt)
 	activeTabBorder = lipgloss.Border{
 		Top:         "─",
 		Bottom:      " ",

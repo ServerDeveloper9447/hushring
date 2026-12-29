@@ -46,9 +46,18 @@ const (
 	formSetKey
 	formExportBak
 	formImportBak
+	formImportBakPass
 	formImportEnv
 	formApplyFile
 )
+
+type pendingImport struct {
+	proj   string
+	bv     *vault.Vault
+	envs   []string
+	recv   []byte
+	exists bool
+}
 
 type model struct {
 	cfg config.Config
@@ -95,6 +104,7 @@ type model struct {
 	confirmYes    func() error
 	confirmCancel func()
 	stagedBak     *vault.StagedBackup
+	pendingImport *pendingImport
 
 	recTitle string
 	recKey   string
@@ -405,6 +415,9 @@ func (m *model) updateVault(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
+		if m.form == formImportBakPass {
+			m.cleanupPendingImport()
+		}
 		m.clearInputs()
 		m.screen = m.prevScreen
 		return m, nil
@@ -757,6 +770,51 @@ func (m *model) submitForm() (tea.Model, tea.Cmd) {
 			m.keepFormErr(err.Error())
 			return m, nil
 		}
+		if m.form == formImportBakPass {
+			return m, textinput.Blink
+		}
+
+	case formImportBakPass:
+		pi := m.pendingImport
+		if pi == nil {
+			m.finishForm()
+			m.setErr("No pending backup import")
+			return m, nil
+		}
+		p1 := []byte(vals[0])
+		defer crypto.Zero(p1)
+		if len(p1) == 0 {
+			m.keepFormErr("Passphrase cannot be empty")
+			return m, nil
+		}
+		if !pi.exists {
+			p2 := []byte(vals[1])
+			defer crypto.Zero(p2)
+			if string(p1) != string(p2) {
+				m.keepFormErr("Passphrases do not match")
+				return m, nil
+			}
+		}
+		res, err := vault.ImportBackupWithPassphrase(m.cfg, pi.bv, pi.proj, pi.exists, pi.envs, pi.recv, p1)
+		if err != nil {
+			if errors.Is(err, vault.ErrInvalidRecoveryKey) {
+				m.cleanupPendingImport()
+				m.finishForm()
+				m.setErr(err.Error())
+				return m, nil
+			}
+			m.keepFormErr(err.Error())
+			return m, nil
+		}
+		proj := pi.proj
+		exists := pi.exists
+		m.cleanupPendingImport()
+		m.reloadProjects()
+		m.finishForm()
+		m.setStatus(fmt.Sprintf("Imported %d keys into %q", res.Count, proj))
+		if !exists {
+			m.showRecovery(fmt.Sprintf("Imported %d keys into %q — new recovery key", res.Count, proj), res.Recovery)
+		}
 	}
 	return m, nil
 }
@@ -825,6 +883,7 @@ func (m *model) setOpenVault(proj string, v *vault.Vault, dek []byte) {
 
 func (m *model) lockVault() {
 	m.cleanupStagedBackup()
+	m.cleanupPendingImport()
 	if m.dek != nil {
 		crypto.Zero(m.dek)
 		m.dek = nil
@@ -848,6 +907,14 @@ func (m *model) cleanupStagedBackup() {
 	if m.stagedBak != nil {
 		m.stagedBak.Cleanup()
 		m.stagedBak = nil
+	}
+}
+
+func (m *model) cleanupPendingImport() {
+	if m.pendingImport != nil {
+		m.pendingImport.bv.Close()
+		crypto.Zero(m.pendingImport.recv)
+		m.pendingImport = nil
 	}
 }
 
@@ -1112,10 +1179,43 @@ func (m *model) runImportBackup(bakPath string, recv []byte) error {
 		crypto.Zero(recv)
 		return err
 	}
+	exists := slices.Contains(m.projects, proj)
 	if needsPassphrase(m.cfg) {
-		bv.Close()
-		crypto.Zero(recv)
-		return errors.New("backup import in passphrase mode is not yet supported in TUI; use `hushring import`")
+		m.cleanupPendingImport()
+		m.pendingImport = &pendingImport{
+			proj:   proj,
+			bv:     bv,
+			envs:   envs,
+			recv:   recv,
+			exists: exists,
+		}
+		openPassForm := func() {
+			if exists {
+				m.openForm(formImportBakPass, "Import Backup Passphrase", fmt.Sprintf("Enter passphrase for existing project %q.", proj), []fieldSpec{
+					{label: "Passphrase", placeholder: "daily passphrase", secret: true},
+				}, proj)
+			} else {
+				m.openForm(formImportBakPass, "Import Backup Passphrase", fmt.Sprintf("Set daily passphrase for %q.", proj), []fieldSpec{
+					{label: "Passphrase", placeholder: "daily passphrase", secret: true},
+					{label: "Confirm passphrase", placeholder: "repeat passphrase", secret: true},
+				}, proj)
+			}
+		}
+		m.finishForm()
+		if exists {
+			m.openConfirm(
+				"Overwrite Project",
+				fmt.Sprintf("Project %q already exists. Overwrite matching keys? (y/N)", proj),
+				func() error {
+					openPassForm()
+					return nil
+				},
+			)
+			m.confirmCancel = m.cleanupPendingImport
+			return nil
+		}
+		openPassForm()
+		return nil
 	}
 
 	doImport := func(exists bool) error {
@@ -1140,7 +1240,6 @@ func (m *model) runImportBackup(bakPath string, recv []byte) error {
 		return nil
 	}
 
-	exists := slices.Contains(m.projects, proj)
 	if exists {
 		m.finishForm()
 		m.openConfirm(

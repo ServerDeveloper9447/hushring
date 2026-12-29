@@ -393,14 +393,27 @@ func InspectBackup(bakPath string) (string, *Vault, []string, map[string][]Secre
 	return proj, bv, envs, keysByEnv, nil
 }
 
+var ErrInvalidRecoveryKey = errors.New("invalid recovery key for backup")
+
 func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs []string, recoveryKey []byte) (*ImportResult, error) {
+	return importBackup(cfg, src, proj, exists, envs, recoveryKey, nil)
+}
+
+func ImportBackupWithPassphrase(cfg config.Config, src *Vault, proj string, exists bool, envs []string, recoveryKey, pass []byte) (*ImportResult, error) {
+	if len(pass) == 0 {
+		return nil, errors.New("passphrase cannot be empty")
+	}
+	return importBackup(cfg, src, proj, exists, envs, recoveryKey, pass)
+}
+
+func importBackup(cfg config.Config, src *Vault, proj string, exists bool, envs []string, recoveryKey, pass []byte) (*ImportResult, error) {
 	recslot, err := src.GetSlot(crypto.RecoverySlot)
 	if err != nil {
 		return nil, err
 	}
 	srcdek, err := crypto.UnwrapDEK(recslot, recoveryKey)
 	if err != nil {
-		return nil, errors.New("invalid recovery key for backup")
+		return nil, ErrInvalidRecoveryKey
 	}
 	defer crypto.Zero(srcdek)
 
@@ -408,26 +421,58 @@ func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs 
 		dv      *Vault
 		dstdek  []byte
 		created *CreateResult
+		recKey  string
+		rmPath  string
 		done    bool
 	)
 	if exists {
-		dv, dstdek, err = Unlock(cfg, proj)
-		if err != nil {
-			return nil, err
+		if len(pass) > 0 {
+			dv, err = Open(cfg.VaultDir, proj)
+			if err != nil {
+				return nil, err
+			}
+			slot, err := dv.GetSlot(crypto.DailySlot)
+			if err != nil {
+				dv.Close()
+				return nil, err
+			}
+			dstdek, err = crypto.UnwrapDEK(slot, pass)
+			if err != nil {
+				dv.Close()
+				return nil, errors.New("invalid passphrase for existing project")
+			}
+		} else {
+			dv, dstdek, err = Unlock(cfg, proj)
+			if err != nil {
+				return nil, err
+			}
 		}
 	} else {
-		created, err = Create(cfg, proj, true)
-		if err != nil {
-			return nil, err
+		if len(pass) > 0 {
+			dv, dstdek, recKey, err = InitWithPassphrase(cfg.VaultDir, proj, pass)
+			if err != nil {
+				return nil, err
+			}
+			rmPath = dv.path
+		} else {
+			created, err = Create(cfg, proj, true)
+			if err != nil {
+				return nil, err
+			}
+			dv = created.Vault
+			dstdek = created.DEK
 		}
-		dv = created.Vault
-		dstdek = created.DEK
 	}
 	defer func() {
 		crypto.Zero(dstdek)
 		dv.Close()
-		if !done && created != nil && created.Rollback != nil {
-			created.Rollback()
+		if !done {
+			if created != nil && created.Rollback != nil {
+				created.Rollback()
+			}
+			if rmPath != "" {
+				_ = os.Remove(rmPath)
+			}
 		}
 	}()
 
@@ -462,6 +507,8 @@ func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs 
 		res.SavedKeyring = created.SavedKeyring
 		res.SavedKeyfile = created.SavedKeyfile
 		res.ConfigErr = created.Commit()
+	} else if recKey != "" {
+		res.Recovery = recKey
 	}
 	return res, nil
 }

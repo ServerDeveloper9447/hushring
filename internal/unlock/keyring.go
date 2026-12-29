@@ -3,7 +3,7 @@ package unlock
 import (
 	"encoding/base64"
 	"errors"
-	"hushring/v1/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/config"
 
 	"github.com/zalando/go-keyring"
 )

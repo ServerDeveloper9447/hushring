@@ -3,7 +3,7 @@ package unlock
 import (
 	"bytes"
 	"errors"
-	"hushring/v1/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/config"
 	"io"
 	"os"
 	"path/filepath"

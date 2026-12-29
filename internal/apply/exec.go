@@ -3,8 +3,8 @@ package apply
 import (
 	"database/sql"
 	"fmt"
-	"hushring/v1/internal/config"
-	"hushring/v1/internal/vault"
+	"github.com/ServerDeveloper9447/hushring/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/vault"
 )
 
 type Result struct {

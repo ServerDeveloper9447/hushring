@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
-	"hushring/v1/internal/crypto"
+	"github.com/ServerDeveloper9447/hushring/internal/crypto"
 	"os"
 	"path/filepath"
 	"runtime"

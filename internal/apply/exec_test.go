@@ -2,8 +2,8 @@ package apply
 
 import (
 	"errors"
-	"hushring/v1/internal/crypto"
-	"hushring/v1/internal/vault"
+	"github.com/ServerDeveloper9447/hushring/internal/crypto"
+	"github.com/ServerDeveloper9447/hushring/internal/vault"
 	"strings"
 	"testing"
 )

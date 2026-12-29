@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"errors"
-	"hushring/v1/internal/crypto"
+	"github.com/ServerDeveloper9447/hushring/internal/crypto"
 	"time"
 )
 

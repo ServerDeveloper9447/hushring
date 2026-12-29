@@ -3,8 +3,8 @@ package envfile
 import (
 	"bufio"
 	"fmt"
-	"hushring/v1/internal/config"
-	"hushring/v1/internal/protocol"
+	"github.com/ServerDeveloper9447/hushring/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/protocol"
 	"io"
 	"os"
 	"strings"

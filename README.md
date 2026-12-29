@@ -16,6 +16,22 @@ HushRing is a local-first secret manager written in Go, which writes the encrypt
 - **Plain `.env` loader too:** if a `.env` file has no `hush://` references, `hushring run` skips vault unlocking and the OS keyring completely and works as a regular `.env` injector with no setup or keys needed.
 - **Browser URL support:** open any `hush://` URL in browser and it opens the TUI for that project and env.
 
+## Installation
+### Windows:
+Two ways to install
+- Download and run the setup exe from releases
+- Run this `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash` in Git Bash
+
+### Linux
+Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash`
+
+## Uninstallation
+### Windows:
+- Open Settings -> Apps -> Installed apps (or press `WIN + R` and type `ms-settings:appsfeatures` and hit enter) and Uninstall hushring from there
+
+### Linux
+- Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash -s -- --uninstall`
+
 ## CLI Usage
 
 ```sh

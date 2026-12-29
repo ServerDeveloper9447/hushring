@@ -1,4 +1,4 @@
-module hushring/v1
+module github.com/ServerDeveloper9447/hushring
 
 go 1.27.0
 

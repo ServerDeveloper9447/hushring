@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"hushring/v1/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/config"
 	"io"
 	"os"
 	"strings"

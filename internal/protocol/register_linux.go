@@ -5,7 +5,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
-	"hushring/v1/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"

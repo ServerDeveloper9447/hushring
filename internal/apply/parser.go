@@ -2,6 +2,7 @@ package apply
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"hushring/v1/internal/config"
 	"io"
@@ -91,6 +92,9 @@ func parseLine(line string) (Directive, error) {
 	rest = strings.TrimSpace(rest)
 	if rest != "" && rest[0] != '#' {
 		return Directive{}, fmt.Errorf("unexpected trailing text %q", rest)
+	}
+	if len(val) == 0 {
+		return Directive{}, errors.New("empty secrets not allowed")
 	}
 	return Directive{Command: cmd, Key: key, Value: val}, nil
 }

@@ -21,38 +21,37 @@ type Vault struct {
 	path string
 }
 
-func Init(dir, project string, dailyKey, recoveryKey []byte) (*Vault, bool, error) {
-	if len(dailyKey) == 0 {
-		return nil, false, errors.New("empty daily key")
+func initVaultDb(dir, project string, daily, recv []byte, keepDek bool) (*Vault, []byte, bool, error) {
+	if len(daily) == 0 {
+		return nil, nil, false, errors.New("empty daily key")
 	}
-	if len(recoveryKey) == 0 {
-		return nil, false, errors.New("empty recovery key")
+	if len(recv) == 0 {
+		return nil, nil, false, errors.New("empty recovery key")
 	}
 	path, err := config.VaultPath(dir, project)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
 			v, err := Open(dir, project)
-			return v, false, err
+			return v, nil, false, err
 		}
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	if err := f.Close(); err != nil {
 		os.Remove(path)
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		os.Remove(path)
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	flag := true
 	defer func() {
@@ -63,69 +62,65 @@ func Init(dir, project string, dailyKey, recoveryKey []byte) (*Vault, bool, erro
 	}()
 	db.SetMaxOpenConns(1)
 	if err := db.Ping(); err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 
 	dek, err := crypto.GenerateDEK()
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-	defer crypto.Zero(dek)
-	d, err := crypto.WrapDEK(dek, dailyKey, crypto.DefaultArgonParams)
-	if err != nil {
-		return nil, false, err
-	}
+	defer func() {
+		if flag || !keepDek {
+			crypto.Zero(dek)
+		}
+	}()
 
-	rec, err := crypto.WrapDEK(dek, recoveryKey, crypto.DefaultArgonParams)
+	d, err := crypto.WrapDEK(crypto.DailySlot, dek, daily, crypto.DefaultArgonParams)
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
+	}
+	rec, err := crypto.WrapDEK(crypto.RecoverySlot, dek, recv, crypto.DefaultArgonParams)
+	if err != nil {
+		return nil, nil, false, err
 	}
 
 	tx, err := db.Begin()
 	if err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	defer tx.Rollback()
 
 	if _, err := tx.Exec(SchemaSQL); err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
-
-	if _, err := tx.Exec(
-		`INSERT INTO meta (key, value) VALUES (?, ?)`,
-		"format_version", FormatVersion,
-	); err != nil {
-		return nil, false, err
+	if _, err := tx.Exec(`INSERT INTO meta (key, value) VALUES (?, ?)`, "format_version", FormatVersion); err != nil {
+		return nil, nil, false, err
 	}
-
 	for name, slot := range map[crypto.SlotType]crypto.KeySlot{
 		crypto.DailySlot:    d,
 		crypto.RecoverySlot: rec,
 	} {
 		if _, err := tx.Exec(
 			`INSERT INTO key_slots (name, salt, nonce, wrapped_dek, argon_time, argon_memory, argon_threads, argon_key_len) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			name,
-			slot.Salt,
-			slot.Nonce,
-			slot.WrappedDEK,
-			slot.Params.Time,
-			slot.Params.Memory,
-			slot.Params.Threads,
-			slot.Params.KeyLen,
+			name, slot.Salt, slot.Nonce, slot.WrappedDEK,
+			slot.Params.Time, slot.Params.Memory, slot.Params.Threads, slot.Params.KeyLen,
 		); err != nil {
-			return nil, false, err
+			return nil, nil, false, err
 		}
 	}
-
 	if err := tx.Commit(); err != nil {
-		return nil, false, err
+		return nil, nil, false, err
 	}
 	flag = false
-	return &Vault{
-		db:   db,
-		proj: strings.ToLower(project),
-		path: path,
-	}, true, nil
+	if !keepDek {
+		dek = nil
+	}
+	return &Vault{db: db, proj: strings.ToLower(project), path: path}, dek, true, nil
+}
+
+func Init(dir, project string, dailyKey, recoveryKey []byte) (*Vault, bool, error) {
+	v, _, created, err := initVaultDb(dir, project, dailyKey, recoveryKey, false)
+	return v, created, err
 }
 
 func Open(dir, project string) (*Vault, error) {

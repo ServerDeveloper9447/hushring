@@ -267,6 +267,27 @@ func TestCRUD(t *testing.T) {
 		t.Fatalf("Set overwrote created_at: got %d, want %d", prodKeys[1].CreatedAt, entriesBefore[0].CreatedAt)
 	}
 
+	if err := v.Add(dek, "prod", "EMPTY", nil); !errors.Is(err, ErrEmptySecret) {
+		t.Fatalf("Add empty: got %v, want ErrEmptySecret", err)
+	}
+	if err := v.Update(dek, "prod", "DB_URL", nil); !errors.Is(err, ErrEmptySecret) {
+		t.Fatalf("Update empty: got %v, want ErrEmptySecret", err)
+	}
+	if err := v.Set(dek, "prod", "DB_URL", nil); !errors.Is(err, ErrEmptySecret) {
+		t.Fatalf("Set empty: got %v, want ErrEmptySecret", err)
+	}
+
+	envSecrets, err := v.GetEnv(dek, "prod")
+	if err != nil {
+		t.Fatalf("GetEnv(prod): %v", err)
+	}
+	if string(envSecrets["DB_URL"]) != "v3" || string(envSecrets["API_KEY"]) != "k1" || len(envSecrets) != 2 {
+		t.Fatalf("GetEnv(prod) = %q, want DB_URL=v3 API_KEY=k1", envSecrets)
+	}
+	for _, val := range envSecrets {
+		crypto.Zero(val)
+	}
+
 	if err := v.Delete("prod", "API_KEY"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}

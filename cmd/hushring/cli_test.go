@@ -27,7 +27,7 @@ func TestHelperProcess(t *testing.T) {
 		os.Exit(code)
 	}
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "HR_TEST_") {
+		if strings.HasPrefix(kv, "HR_TEST_") || strings.HasPrefix(kv, "HUSHRING_MASTER_KEY=") {
 			os.Stdout.WriteString(kv + "\n")
 		}
 	}
@@ -102,6 +102,9 @@ func TestCLIEndToEnd(t *testing.T) {
 	if !strings.Contains(out, "already exists") || strings.Contains(out, "Recovery key") {
 		t.Fatalf("unexpected second init output:\n%s", out)
 	}
+	if _, stderr, err := runCLI(t, bin, env, "", "list", "demo"); err == nil || !strings.Contains(stderr, "nothing to show") {
+		t.Fatalf("list empty demo: err=%v stderr=%q, want 'nothing to show'", err, stderr)
+	}
 
 	if _, stderr, err := runCLI(t, bin, env, "sk-123\n", "add", "demo", "prod", "API_KEY", "--stdin"); err != nil {
 		t.Fatalf("add: %v\nstderr: %s", err, stderr)
@@ -150,6 +153,13 @@ func TestCLIEndToEnd(t *testing.T) {
 	if _, _, err := runCLI(t, bin, env, "y\n", "import-env", "demo", "dev", badEnv); err == nil {
 		t.Fatal("import-env with hush:// ref: expected error, got nil")
 	}
+	emptyValEnv := filepath.Join(tmp, "emptyval.env")
+	if err := os.WriteFile(emptyValEnv, []byte("EMPTY=\n"), 0o600); err != nil {
+		t.Fatalf("write emptyval.env: %v", err)
+	}
+	if _, stderr, err := runCLI(t, bin, env, "y\n", "import-env", "demo", "dev", emptyValEnv); err == nil || !strings.Contains(stderr, "EMPTY") {
+		t.Fatalf("import-env empty value: err=%v stderr=%q, want error mentioning EMPTY", err, stderr)
+	}
 	goodEnv := filepath.Join(tmp, "good.env")
 	if err := os.WriteFile(goodEnv, []byte("PLAIN=hello\nESC=\\hush://literal\n"), 0o600); err != nil {
 		t.Fatalf("write good.env: %v", err)
@@ -187,6 +197,9 @@ func TestCLIEndToEnd(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("run output missing %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "HUSHRING_MASTER_KEY=") {
+		t.Fatalf("run leaked HUSHRING_MASTER_KEY to child process:\n%s", out)
 	}
 
 	exitEnv := append(slices.Clone(env), "HUSHRING_EXIT_CODE=42")
@@ -461,16 +474,8 @@ func TestImportBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListEnvs: %v", err)
 	}
-	keysByEnv := make(map[string][]vault.SecretEntry, len(envs))
-	for _, e := range envs {
-		keys, err := bakV.ListKeys(e)
-		if err != nil {
-			t.Fatalf("ListKeys(%s): %v", e, err)
-		}
-		keysByEnv[e] = keys
-	}
 
-	if _, err := vault.ImportBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte("wrong-key")); err == nil {
+	if _, err := vault.ImportBackup(cfg, bakV, "restored", false, envs, []byte("wrong-key")); err == nil {
 		t.Fatal("vault.ImportBackup with wrong recovery key: expected error, got nil")
 	}
 	restoredDB := filepath.Join(vaultDir, "restored.db")
@@ -478,7 +483,7 @@ func TestImportBackup(t *testing.T) {
 		t.Fatalf("restored.db should not exist after wrong key, stat err=%v", err)
 	}
 
-	res, err := vault.ImportBackup(cfg, bakV, "restored", false, envs, keysByEnv, []byte(recKey))
+	res, err := vault.ImportBackup(cfg, bakV, "restored", false, envs, []byte(recKey))
 	if err != nil {
 		t.Fatalf("vault.ImportBackup fresh: %v", err)
 	}
@@ -505,7 +510,7 @@ func TestImportBackup(t *testing.T) {
 	crypto.Zero(dstDEK)
 	dv.Close()
 
-	res, err = vault.ImportBackup(cfg, bakV, "restored", true, envs, keysByEnv, []byte(recKey))
+	res, err = vault.ImportBackup(cfg, bakV, "restored", true, envs, []byte(recKey))
 	if err != nil {
 		t.Fatalf("vault.ImportBackup overwrite: %v", err)
 	}
@@ -563,7 +568,7 @@ func TestImportBackup(t *testing.T) {
 			FailClosed: true,
 			VaultDir:   freshVaultDir,
 		}
-		if _, err := vault.ImportBackup(autoCfg, badV, "failproj", false, envs, keysByEnv, []byte(recKey)); err == nil {
+		if _, err := vault.ImportBackup(autoCfg, badV, "failproj", false, envs, []byte(recKey)); err == nil {
 			t.Fatal("vault.ImportBackup with corrupt secret: expected error, got nil")
 		}
 		for _, p := range []string{

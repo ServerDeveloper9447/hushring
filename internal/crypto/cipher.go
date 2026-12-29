@@ -8,7 +8,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-func Encrypt(dek, plaintext []byte) ([]byte, []byte, error) {
+func Encrypt(dek, plaintext, aad []byte) ([]byte, []byte, error) {
 	chchpoly, err := chacha20poly1305.NewX(dek)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invalid DEK: %w", err)
@@ -17,11 +17,11 @@ func Encrypt(dek, plaintext []byte) ([]byte, []byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, nil, fmt.Errorf("generate nonce: %w", err)
 	}
-	sealed := chchpoly.Seal(nil, nonce, plaintext, nil)
+	sealed := chchpoly.Seal(nil, nonce, plaintext, aad)
 	return sealed, nonce, nil
 }
 
-func Decrypt(dek, ciphertext, nonce []byte) ([]byte, error) {
+func Decrypt(dek, ciphertext, nonce, aad []byte) ([]byte, error) {
 	// i swear to god this the first time im seeing this "AEAD"
 	// tf is autheticated encryption with associated data
 	aead, err := chacha20poly1305.NewX(dek)
@@ -31,7 +31,7 @@ func Decrypt(dek, ciphertext, nonce []byte) ([]byte, error) {
 	if len(nonce) != aead.NonceSize() {
 		return nil, errors.New("invalid nonce length")
 	}
-	pt, err := aead.Open(nil, nonce, ciphertext, nil)
+	pt, err := aead.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return nil, fmt.Errorf("decrypt failed: %w", err)
 	}

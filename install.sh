@@ -129,9 +129,9 @@ install_windows() {
 
 	echo "Launching installer..."
 	if command -v cmd.exe >/dev/null 2>&1; then
-		cmd.exe //c start "" "$win_path"
+		cmd.exe //c start /wait "" "$win_path"
 	else
-		"$out" &
+		"$out"
 	fi
 	exit 0
 }

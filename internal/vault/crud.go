@@ -2,6 +2,7 @@ package vault
 
 import (
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"hushring/v1/internal/crypto"
 	"time"
@@ -10,6 +11,7 @@ import (
 var (
 	ErrKeyExists   = errors.New("key already exists")
 	ErrKeyNotFound = errors.New("key not found")
+	ErrEmptySecret = errors.New("empty secret not allowed")
 )
 
 type exc interface {
@@ -17,7 +19,10 @@ type exc interface {
 }
 
 func add(e exc, dek []byte, env, key string, value []byte) error {
-	ct, nonce, err := crypto.Encrypt(dek, value)
+	if len(value) == 0 {
+		return ErrEmptySecret
+	}
+	ct, nonce, err := crypto.Encrypt(dek, value, secretAAD(env, key))
 	if err != nil {
 		return err
 	}
@@ -42,7 +47,10 @@ func add(e exc, dek []byte, env, key string, value []byte) error {
 }
 
 func update(e exc, dek []byte, env, key string, value []byte) error {
-	ct, nonce, err := crypto.Encrypt(dek, value)
+	if len(value) == 0 {
+		return ErrEmptySecret
+	}
+	ct, nonce, err := crypto.Encrypt(dek, value, secretAAD(env, key))
 	if err != nil {
 		return err
 	}
@@ -67,7 +75,10 @@ func update(e exc, dek []byte, env, key string, value []byte) error {
 }
 
 func set(e exc, dek []byte, env, key string, value []byte) error {
-	ct, nonce, err := crypto.Encrypt(dek, value)
+	if len(value) == 0 {
+		return ErrEmptySecret
+	}
+	ct, nonce, err := crypto.Encrypt(dek, value, secretAAD(env, key))
 	if err != nil {
 		return err
 	}
@@ -147,7 +158,7 @@ func (v *Vault) Get(dek []byte, env, key string) ([]byte, error) {
 		}
 		return nil, err
 	}
-	val, err := crypto.Decrypt(dek, ct, nonce)
+	val, err := crypto.Decrypt(dek, ct, nonce, secretAAD(env, key))
 	if err != nil {
 		return nil, err
 	}
@@ -211,4 +222,47 @@ func (v *Vault) WithTx(fn func(tx *sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (v *Vault) GetEnv(dek []byte, env string) (map[string][]byte, error) {
+	res, err := v.db.Query("SELECT key, ciphertext, nonce FROM secrets WHERE env = ? ORDER BY key", env)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Close()
+	mapping := make(map[string][]byte)
+	ok := false
+	defer func() {
+		if !ok {
+			for _, v := range mapping {
+				crypto.Zero(v)
+			}
+		}
+	}()
+	for res.Next() {
+		var k string
+		var ct, nonce []byte
+		if err := res.Scan(&k, &ct, &nonce); err != nil {
+			return nil, err
+		}
+		v, err := crypto.Decrypt(dek, ct, nonce, secretAAD(env, k))
+		if err != nil {
+			return nil, err
+		}
+		mapping[k] = v
+	}
+	if err := res.Err(); err != nil {
+		return nil, err
+	}
+	ok = true
+	return mapping, nil
+}
+
+func secretAAD(env, key string) []byte {
+	b := make([]byte, 0, 8+len(env)+len(key))
+	b = binary.BigEndian.AppendUint32(b, uint32(len(env)))
+	b = append(b, env...)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(key)))
+	b = append(b, key...)
+	return b
 }

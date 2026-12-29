@@ -2,6 +2,7 @@ package crypto
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -66,9 +67,12 @@ func TestWrapUnwrapDEK(t *testing.T) {
 	}
 	pass := []byte("daily-passphrase")
 
-	slot, err := WrapDEK(dek, pass, fastArgon)
+	slot, err := WrapDEK(DailySlot, dek, pass, fastArgon)
 	if err != nil {
 		t.Fatalf("WrapDEK: %v", err)
+	}
+	if slot.Name != DailySlot {
+		t.Fatalf("slot name = %q, want %q", slot.Name, DailySlot)
 	}
 	if len(slot.Salt) != 16 {
 		t.Fatalf("salt len = %d, want 16", len(slot.Salt))
@@ -99,7 +103,32 @@ func TestWrapUnwrapDEK(t *testing.T) {
 		t.Fatal("expected error with tampered wrapped DEK")
 	}
 
-	slot2, err := WrapDEK(dek, pass, fastArgon)
+	badName := slot
+	badName.Name = RecoverySlot
+	if _, err := UnwrapDEK(badName, pass); err == nil {
+		t.Fatal("expected error with mismatched slot name (AAD)")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		mutate func(*KeySlot)
+	}{
+		{"zero time", func(s *KeySlot) { s.Params.Time = 0 }},
+		{"huge memory", func(s *KeySlot) { s.Params.Memory = ^uint32(0) }},
+		{"zero threads", func(s *KeySlot) { s.Params.Threads = 0 }},
+		{"bad key len", func(s *KeySlot) { s.Params.KeyLen = 16 }},
+		{"short salt", func(s *KeySlot) { s.Salt = s.Salt[:8] }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			badParams := slot
+			tc.mutate(&badParams)
+			if _, err := UnwrapDEK(badParams, pass); !errors.Is(err, ErrArgon2InvalidParams) {
+				t.Fatalf("got %v, want ErrArgon2InvalidParams", err)
+			}
+		})
+	}
+
+	slot2, err := WrapDEK(DailySlot, dek, pass, fastArgon)
 	if err != nil {
 		t.Fatalf("second WrapDEK: %v", err)
 	}
@@ -119,11 +148,11 @@ func TestDualSlots(t *testing.T) {
 		t.Fatalf("GenerateRecoveryKey: %v", err)
 	}
 
-	dailySlot, err := WrapDEK(dek, dailyPass, fastArgon)
+	dailySlot, err := WrapDEK(DailySlot, dek, dailyPass, fastArgon)
 	if err != nil {
 		t.Fatalf("wrap daily: %v", err)
 	}
-	recSlot, err := WrapDEK(dek, []byte(recKey), fastArgon)
+	recSlot, err := WrapDEK(RecoverySlot, dek, []byte(recKey), fastArgon)
 	if err != nil {
 		t.Fatalf("wrap recovery: %v", err)
 	}

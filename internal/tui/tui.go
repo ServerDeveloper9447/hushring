@@ -707,6 +707,12 @@ func (m *model) submitForm() (tea.Model, tea.Cmd) {
 			m.keepFormErr(err.Error())
 			return m, nil
 		}
+		for _, e := range entries {
+			if e.Raw == "" {
+				m.keepFormErr(vault.ErrEmptySecret.Error())
+				return m, nil
+			}
+		}
 		m.finishForm()
 		m.openConfirm(
 			"Import .env",
@@ -1101,7 +1107,7 @@ func (m *model) runExport(expDir string) error {
 }
 
 func (m *model) runImportBackup(bakPath string, recv []byte) error {
-	proj, bv, envs, keysByEnv, err := vault.InspectBackup(bakPath)
+	proj, bv, envs, _, err := vault.InspectBackup(bakPath)
 	if err != nil {
 		crypto.Zero(recv)
 		return err
@@ -1115,7 +1121,7 @@ func (m *model) runImportBackup(bakPath string, recv []byte) error {
 	doImport := func(exists bool) error {
 		defer bv.Close()
 		defer crypto.Zero(recv)
-		res, err := vault.ImportBackup(m.cfg, bv, proj, exists, envs, keysByEnv, recv)
+		res, err := vault.ImportBackup(m.cfg, bv, proj, exists, envs, recv)
 		if err != nil {
 			return err
 		}

@@ -77,6 +77,9 @@ func Load() (Config, error) {
 	if cfg.DefaultEnv == "" {
 		cfg.DefaultEnv = "dev"
 	}
+	if cfg.MasterKeyEnv == "" {
+		cfg.MasterKeyEnv = "HUSHRING_MASTER_KEY"
+	}
 
 	return cfg, nil
 }

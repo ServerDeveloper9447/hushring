@@ -120,6 +120,7 @@ func Create(cfg config.Config, proj string, wantDEK bool) (*CreateResult, error)
 			_ = unlock.Delete(unlock.DefKeyring)
 		}
 		if savedKeyfile != "" {
+			_ = os.Chmod(savedKeyfile, 0o600)
 			_ = os.Remove(savedKeyfile)
 		}
 	}
@@ -167,10 +168,12 @@ func Create(cfg config.Config, proj string, wantDEK bool) (*CreateResult, error)
 			}
 			if _, err := f.Write(daily); err != nil {
 				f.Close()
+				_ = os.Chmod(kf, 0o600)
 				os.Remove(kf)
 				return nil, err
 			}
 			if err := f.Close(); err != nil {
+				_ = os.Chmod(kf, 0o600)
 				os.Remove(kf)
 				return nil, err
 			}
@@ -218,7 +221,7 @@ func initVault(vaultDir, proj string, daily []byte, wantDEK bool) (*Vault, []byt
 	recb := []byte(recKey)
 	defer crypto.Zero(recb)
 
-	v, created, err := Init(vaultDir, proj, daily, recb)
+	v, dek, created, err := initVaultDb(vaultDir, proj, daily, recb, wantDEK)
 	if err != nil {
 		return nil, nil, "", false, err
 	}
@@ -226,19 +229,6 @@ func initVault(vaultDir, proj string, daily []byte, wantDEK bool) (*Vault, []byt
 		v.Close()
 		vaultPath, _ := config.VaultPath(vaultDir, proj)
 		return nil, nil, "", false, fmt.Errorf("project %q already exists at %s", proj, vaultPath)
-	}
-	var dek []byte
-	if wantDEK {
-		slot, err := v.GetSlot(crypto.DailySlot)
-		if err != nil {
-			v.Close()
-			return nil, nil, "", true, err
-		}
-		dek, err = crypto.UnwrapDEK(slot, daily)
-		if err != nil {
-			v.Close()
-			return nil, nil, "", true, err
-		}
 	}
 	return v, dek, recKey, true, nil
 }
@@ -403,7 +393,7 @@ func InspectBackup(bakPath string) (string, *Vault, []string, map[string][]Secre
 	return proj, bv, envs, keysByEnv, nil
 }
 
-func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs []string, keysByEnv map[string][]SecretEntry, recoveryKey []byte) (*ImportResult, error) {
+func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs []string, recoveryKey []byte) (*ImportResult, error) {
 	recslot, err := src.GetSlot(crypto.RecoverySlot)
 	if err != nil {
 		return nil, err
@@ -444,14 +434,17 @@ func ImportBackup(cfg config.Config, src *Vault, proj string, exists bool, envs 
 	count := 0
 	err = dv.WithTx(func(tx *sql.Tx) error {
 		for _, e := range envs {
-			for _, k := range keysByEnv[e] {
-				plain, err := src.Get(srcdek, e, k.Key)
+			sec, err := src.GetEnv(srcdek, e)
+			if err != nil {
+				return err
+			}
+			for key, p := range sec {
+				err := SetTx(tx, dstdek, e, key, p)
+				crypto.Zero(p)
 				if err != nil {
-					return err
-				}
-				err = SetTx(tx, dstdek, e, k.Key, plain)
-				crypto.Zero(plain)
-				if err != nil {
+					for _, rem := range sec {
+						crypto.Zero(rem)
+					}
 					return err
 				}
 				count++

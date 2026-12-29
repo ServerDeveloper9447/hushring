@@ -17,12 +17,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
-	"github.com/fatih/color"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -30,11 +31,12 @@ import (
 const VERSION = "1.0.0"
 
 var (
-	boldWhite  = color.New(color.FgWhite, color.Bold).SprintFunc()
-	boldRedf   = color.New(color.FgRed, color.Bold).PrintfFunc()
-	boldGreen  = color.New(color.FgGreen, color.Bold).SprintFunc()
-	boldGreenf = color.New(color.FgGreen, color.Bold).PrintfFunc()
-	italic     = color.New(color.Italic).SprintFunc()
+	boldWhite  = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Bold(true).Render
+	boldRed    = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Bold(true).Render
+	boldGreen  = lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Bold(true).Render
+	italic     = lipgloss.NewStyle().Italic(true).Render
+	boldRedf   = func(s string, a ...any) { fmt.Print(boldRed(fmt.Sprintf(s, a...))) }
+	boldGreenf = func(s string, a ...any) { fmt.Print(boldGreen(fmt.Sprintf(s, a...))) }
 )
 
 func reportKeySaved(savedKeyring bool, savedKeyfile string, cfgErr error) {
@@ -109,7 +111,7 @@ func runImportBackup(cfg config.Config, bak string, force bool, confirm func(str
 		return err
 	}
 	defer crypto.Zero(recv)
-	res, err := vault.ImportBackup(cfg, v, proj, exists, envs, keysByEnv, recv)
+	res, err := vault.ImportBackup(cfg, v, proj, exists, envs, recv)
 	if err != nil {
 		return err
 	}
@@ -301,6 +303,9 @@ func main() {
 					return err
 				}
 			}
+			if len(envs) == 0 {
+				return errors.New("nothing to show")
+			}
 			for _, e := range envs {
 				keys, err := v.ListKeys(e)
 				if err != nil {
@@ -333,6 +338,11 @@ func main() {
 			}
 			if err := envfile.CheckNoRefs(entries); err != nil {
 				return err
+			}
+			for _, e := range entries {
+				if e.Raw == "" {
+					return fmt.Errorf("key %s: %w", e.Name, vault.ErrEmptySecret)
+				}
 			}
 			con, err := confirmDangerousCommand(fmt.Sprintf("This will overwrite any existing keys for %s/%s (if any. Safe to run first time). Continue? [y/N]: ", args[0], args[1]))
 			if err != nil {
@@ -441,24 +451,24 @@ func main() {
 				if err := config.ValidateName(args[2]); err != nil {
 					return fmt.Errorf("invalid key name: %w", err)
 				}
-				v, dek, err := vault.Unlock(cfg, args[0])
-				if err != nil {
-					return err
-				}
-				defer v.Close()
-				defer crypto.Zero(dek)
 				secret, err := readSec(cmd)
 				if err != nil {
 					return err
 				}
 				defer crypto.Zero(secret)
 				if len(secret) == 0 {
-					return errors.New("empty secret not allowed")
+					return vault.ErrEmptySecret
 				}
+				v, dek, err := vault.Unlock(cfg, args[0])
+				if err != nil {
+					return err
+				}
+				defer v.Close()
+				defer crypto.Zero(dek)
 				if err := fn(v, dek, args[1], args[2], secret); err != nil {
 					return err
 				}
-				fmt.Fprintf(color.Output, "%s %s in %s/%s\n", verb, args[2], args[0], args[1])
+				fmt.Fprintf(os.Stdout, "%s %s in %s/%s\n", verb, args[2], args[0], args[1])
 				return nil
 			},
 		}
@@ -538,16 +548,35 @@ func main() {
 			}
 			defer clearingFunc()
 			envmap := make(map[string]string)
+			// its a canon event in this codebase
+			canon := make(map[string]string)
+			setEnv := func(k, v string) {
+				if runtime.GOOS == "windows" {
+					lk := strings.ToLower(k)
+					if old, ok := canon[lk]; ok && old != k {
+						delete(envmap, old)
+					}
+					canon[lk] = k
+				}
+				envmap[k] = v
+			}
+			mEnv := cfg.MasterKeyEnv
+			if mEnv == "" {
+				mEnv = "HUSHRING_MASTER_KEY"
+			}
 			for _, kv := range os.Environ() {
 				if k, v, ok := strings.Cut(kv, "="); ok {
-					envmap[k] = v
+					if strings.EqualFold(k, mEnv) {
+						continue
+					}
+					setEnv(k, v)
 				}
 			}
 			warnDef := false
 			usedTarget := false
 			for _, e := range entries {
 				if !e.IsRef {
-					envmap[e.Name] = e.Raw
+					setEnv(e.Name, e.Raw)
 					continue
 				}
 				if e.Ref.Env == protocol.EnvPlaceholder && target != "" {
@@ -589,7 +618,7 @@ func main() {
 					fmt.Fprintf(os.Stderr, "warning: %s/%s/%s: %v\n", e.Ref.Project, envName, e.Ref.Key, err)
 					continue
 				}
-				envmap[e.Name] = string(val)
+				setEnv(e.Name, string(val))
 				crypto.Zero(val)
 			}
 			if target != "" && !usedTarget {

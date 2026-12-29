@@ -3,6 +3,7 @@ package crypto
 import (
 	"crypto/rand"
 	"encoding/base32"
+	"errors"
 	"strings"
 
 	"golang.org/x/crypto/argon2"
@@ -67,7 +68,7 @@ func DeriveKEK(pass, salt []byte, p ArgonParams) []byte {
 	return argon2.IDKey(pass, salt, p.Time, p.Memory, p.Threads, p.KeyLen)
 }
 
-func WrapDEK(dek, passphrase []byte, params ArgonParams) (KeySlot, error) {
+func WrapDEK(name SlotType, dek, passphrase []byte, params ArgonParams) (KeySlot, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return KeySlot{}, err
@@ -75,11 +76,12 @@ func WrapDEK(dek, passphrase []byte, params ArgonParams) (KeySlot, error) {
 	kek := DeriveKEK(passphrase, salt, params)
 	defer Zero(kek)
 
-	w, nonce, err := Encrypt(kek, dek)
+	w, nonce, err := Encrypt(kek, dek, []byte(name))
 	if err != nil {
 		return KeySlot{}, err
 	}
 	return KeySlot{
+		Name:       name,
 		WrappedDEK: w,
 		Nonce:      nonce,
 		Salt:       salt,
@@ -87,8 +89,32 @@ func WrapDEK(dek, passphrase []byte, params ArgonParams) (KeySlot, error) {
 	}, nil
 }
 
+var ErrArgon2InvalidParams = errors.New("invalid argon2 params")
+
+func validateParams(p ArgonParams, salt []byte) error {
+	if p.Time < 1 || p.Time > 4 {
+		return ErrArgon2InvalidParams
+	}
+	if p.Memory < 8*1024 || p.Memory > 2097152 {
+		return ErrArgon2InvalidParams
+	}
+	if p.Threads < 1 || p.Threads > 4 {
+		return ErrArgon2InvalidParams
+	}
+	if p.KeyLen != 32 {
+		return ErrArgon2InvalidParams
+	}
+	if len(salt) < 16 || len(salt) > 32 {
+		return ErrArgon2InvalidParams
+	}
+	return nil
+}
+
 func UnwrapDEK(slot KeySlot, passphrase []byte) ([]byte, error) {
+	if err := validateParams(slot.Params, slot.Salt); err != nil {
+		return nil, err
+	}
 	kek := DeriveKEK(passphrase, slot.Salt, slot.Params)
 	defer Zero(kek)
-	return Decrypt(kek, slot.WrappedDEK, slot.Nonce)
+	return Decrypt(kek, slot.WrappedDEK, slot.Nonce, []byte(slot.Name))
 }

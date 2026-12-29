@@ -21,7 +21,6 @@ func TestParseReader(t *testing.T) {
 		`ADD "HUSH_LOOKALIKE" "hush://not/parsed/here"`,
 		`ADD "UNICODE_VAL" "café-🚀-秘密"`,
 		`ADD "SPACES_VAL" "  keep spaces  "`,
-		`ADD "EMPTY_VAL" ""`,
 		`DELETE "OLD_1"`,
 		`DELETE "OLD_2" "ignored"`,
 		`delete "OLD_3" anything goes here # comment`,
@@ -41,7 +40,6 @@ func TestParseReader(t *testing.T) {
 		{Command: ADD, Key: "HUSH_LOOKALIKE", Value: "hush://not/parsed/here"},
 		{Command: ADD, Key: "UNICODE_VAL", Value: "café-🚀-秘密"},
 		{Command: ADD, Key: "SPACES_VAL", Value: "  keep spaces  "},
-		{Command: ADD, Key: "EMPTY_VAL", Value: ""},
 		{Command: DELETE, Key: "OLD_1"},
 		{Command: DELETE, Key: "OLD_2"},
 		{Command: DELETE, Key: "OLD_3"},
@@ -72,6 +70,7 @@ func TestParseReaderLineNumbersAndErrors(t *testing.T) {
 		{"invalid key", `ADD "../bad" "v"`, "line 1: invalid key"},
 		{"empty key", `ADD "" "v"`, "line 1: invalid key"},
 		{"missing value on add", `ADD "K"`, "line 1: value: expected quoted string"},
+		{"empty value", `ADD "K" ""`, "line 1: empty secrets not allowed"},
 		{"trailing garbage", `SET "K" "V" extra`, "line 1: unexpected trailing text"},
 	}
 	for _, tc := range cases {

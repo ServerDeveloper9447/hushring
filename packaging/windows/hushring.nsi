@@ -21,6 +21,9 @@ OutFile "../../dist/HushRing-Setup-windows-${ARCH}.exe"
 InstallDir "$LOCALAPPDATA\HushRing"
 InstallDirRegKey HKCU "Software\${APP_NAME}" "InstallDir"
 
+!define MUI_ICON "../../assets/logo.ico"
+!define MUI_UNICON "../../assets/logo.ico"
+
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckBeforeInstall
 !insertmacro MUI_PAGE_DIRECTORY
@@ -64,15 +67,17 @@ Section "${APP_NAME}" SecApp
   SetOutPath "$INSTDIR"
   !insertmacro CheckNotRunning "$INSTDIR\hushring.exe" "HushRing"
   File "../../dist/hushring.exe"
+  File "/oname=hushring.ico" "../../assets/logo.ico"
   File "../../LICENSE"
   File "../../THIRD_PARTY_NOTICES.txt"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\hushring.exe"
+  CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\hushring.exe" "" "$INSTDIR\hushring.ico"
 
   ; Register hush:// protocol handler (HKCU, no UAC)
   WriteRegStr HKCU "${PROTO_KEY}" "" "URL:HushRing Protocol"
   WriteRegStr HKCU "${PROTO_KEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${PROTO_KEY}\DefaultIcon" "" "$INSTDIR\hushring.ico"
   WriteRegStr HKCU "${PROTO_KEY}\shell\open\command" "" '"$INSTDIR\hushring.exe" open --pause-on-error "%1"'
 
   WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
@@ -81,6 +86,7 @@ Section "${APP_NAME}" SecApp
   ; Add/Remove Programs entry (user-scoped, no UAC)
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\hushring.ico"
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
@@ -104,6 +110,7 @@ Section "Uninstall"
       DeleteRegKey HKCU "${PROTO_KEY}"
 
   Delete "$INSTDIR\hushring.exe"
+  Delete "$INSTDIR\hushring.ico"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.txt"
   Delete "$INSTDIR\Uninstall.exe"

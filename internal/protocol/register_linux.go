@@ -89,12 +89,13 @@ func Register(path string) error {
 	}
 	resp := fmt.Sprintf(`[Desktop Entry]
 Name=HushRing
+Icon=%s
 Exec=%s open --pause-on-error %%u
 Type=Application
 NoDisplay=true
 Terminal=true
 MimeType=x-scheme-handler/%s;
-`, execArgs, Scheme)
+`, config.AppName, execArgs, Scheme)
 	if err := os.WriteFile(p, []byte(resp), 0o644); err != nil {
 		return err
 	}

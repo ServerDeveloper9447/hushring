@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="assets/logo.png" alt="HushRing logo" width="128">
+</p>
 <h1 align="center">HushRing</h1>
 
 HushRing is a local-first secret manager written in Go, which writes the encrypted secrets into per-project SQLite vaults and loads secrets into the process memory via `hush://` protocol references in `.env` files.
@@ -23,7 +26,7 @@ Two ways to install
 - Run this `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash` in Git Bash
 
 ### Linux
-Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash`
+- Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash`
 
 ## Uninstallation
 ### Windows:

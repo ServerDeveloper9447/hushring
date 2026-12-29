@@ -41,7 +41,7 @@ jobs:
           done
 
       - name: Copy installer and license files
-        run: cp install.sh LICENSE THIRD_PARTY_NOTICES.txt dist/
+        run: cp install.sh LICENSE THIRD_PARTY_NOTICES.txt assets/logo.png dist/
 
       - name: Build Windows installers
         run: |

@@ -169,6 +169,16 @@ uninstall_linux() {
 		fi
 	done
 
+	local icon="${data_home}/icons/hicolor/512x512/apps/hushring.png"
+	if [ -e "$icon" ] || [ -L "$icon" ]; then
+		rm -f -- "$icon"
+		echo "Removed $icon"
+		removed=1
+		if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+			gtk-update-icon-cache -f -t "${data_home}/icons/hicolor" >/dev/null 2>&1 || true
+		fi
+	fi
+
 	local cfg_home="${XDG_CONFIG_HOME:-${HOME}/.config}"
 	cfg_home="${cfg_home%/}"
 	if [ "$removed" -eq 0 ]; then
@@ -197,12 +207,13 @@ install_linux() {
 	curl -fsSL "${BASE_URL}/${cli_asset}" -o "${TMPDIR_WORK}/${cli_asset}"
 	verify_checksum "$sums" "$cli_asset" "${TMPDIR_WORK}/${cli_asset}"
 
-	for doc in LICENSE THIRD_PARTY_NOTICES.txt; do
+	for doc in LICENSE THIRD_PARTY_NOTICES.txt logo.png; do
 		curl -fsSL "${BASE_URL}/${doc}" -o "${TMPDIR_WORK}/${doc}"
 		verify_checksum "$sums" "$doc" "${TMPDIR_WORK}/${doc}"
 	done
 
-	mkdir -p "$install_dir" "${data_home}/hushring"
+	local icon_dir="${data_home}/icons/hicolor/512x512/apps"
+	mkdir -p "$install_dir" "${data_home}/hushring" "$icon_dir"
 	install -m 0755 "${TMPDIR_WORK}/${cli_asset}" "${install_dir}/hushring"
 	echo "Installed hushring to ${install_dir}/hushring"
 
@@ -210,6 +221,12 @@ install_linux() {
 		install -m 0644 "${TMPDIR_WORK}/${doc}" "${data_home}/hushring/${doc}"
 	done
 	echo "Installed license files to ${data_home}/hushring/"
+
+	install -m 0644 "${TMPDIR_WORK}/logo.png" "${icon_dir}/hushring.png"
+	if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+		gtk-update-icon-cache -f -t "${data_home}/icons/hicolor" >/dev/null 2>&1 || true
+	fi
+	echo "Installed icon to ${icon_dir}/hushring.png"
 
 	case ":${PATH}:" in
 	*":${install_dir}:"*) ;;

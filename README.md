@@ -2,18 +2,19 @@
 
 HushRing is a local-first secret manager written in Go, which writes the encrypted secrets into per-project SQLite vaults and loads secrets into the process memory via `hush://` protocol references in `.env` files.
 
-> **Status:** All core packages in `internal/`, the `hushring` CLI, the GitHub release workflow, and the Linux/Windows installers are implemented. The desktop GUI (`cmd/hushring-gui`) is still a locked test mockup and not yet wired to real vaults. **Right now, the CLI is fully usable. Still, it is not recommended to use before first release.**
+> **Status:** v1.0.0 is ready for use. The `hushring` CLI/TUI, all `internal/` packages, the GitHub release workflow, and the Linux/Windows installers are implemented. While the code is tested, bugs are still expected. Please open a Issue for bugs, unexpected behaviour or anything you think may benefit this. Open a PR if you already have the solution and mention in the issue.
 
 ## Features
 
-- **No daemon and no root/admin:** all CLI and GUI commands are oneshot binary.
-- **Write only:** no secret values appear in the CLI or GUI. You can only see project names, environment names, and keys.
+- **No daemon and no root/admin:** all CLI and TUI commands run from a single oneshot binary.
+- **Write only:** no secret values appear in the CLI or TUI. You can only see project names, environment names, and keys.
 - **Per-project vaults:** for each project a file `vaults/<project>.db` is created in SQLite DB which makes it possible to remove individual projects, keep projects in a clean and isolated state.
 - **Envelope encryption:** a vault always has its DEK (a 32-byte XChaCha20-Poly1305 encryption key) encrypted to slots via Argon2id:
   - **Slot 1 (`daily`):** uses OS keyring, a keyfile (`0400`), `HUSHRING_MASTER_KEY`, or an interactive passphrase prompt.
   - **Slot 2 (`recovery`):** contains an offsite recovery key generated automatically by `init`.
 - **Statically linked binaries:** consists of a CLI cum TUI called `cmd/hushring`
 - **Plain `.env` loader too:** if a `.env` file has no `hush://` references, `hushring run` skips vault unlocking and the OS keyring completely and works as a regular `.env` injector with no setup or keys needed.
+- **Browser URL support:** open any `hush://` URL in browser and it opens the TUI for that project and env.
 
 ## CLI Usage
 
@@ -31,20 +32,24 @@ hushring list hushring prod
 # Import plaintext .env (refuses files containing unescaped hush:// references)
 hushring import-env hushring dev .env
 
-# Export an encrypted project backup (.bak) and restore it with its recovery key
+# Export an encrypted project backup (.bak) and restore it with its recovery key (pass --force to overwrite existing backup file while exporting or overwrite existing keys from backup file while importing)
 hushring export hushring [export_dir]
 hushring import hushring.bak
 
-# Apply batch directives atomically (or pass "-" to read from stdin)
+# Apply batch directives atomically (or pass "-" to read from stdin, pass --delete to delete the .hrapply file after successful application)
 hushring apply hushring dev changes.hrapply
 
-# Inject secrets in memory and run your app
-hushring run --env .env -- python app.py
+# Inject secrets in memory and run your app (--target only needed if any env includes the dynamic "@env" url)
+hushring run --env .env --target prod -- python app.py
 ```
 
 In `.env`, reference secrets with `hush://<project>/<env>/<key>` (escape literal values with `\hush://`):
 
 ```env
+# Incorrect
+DB_URL=hush://hushring/prod/DB_URL?sslmode=require # hushring will strip the fragments and query params and resolve only hush://hushring/prod/DB_URL
+
+# Correct
 DB_URL=hush://hushring/prod/DB_URL
 API_KEY=hush://hushring/@env/API_KEY # dynamic env resolve from terminal
 DOC_LINK=\hush://example/not-a-secret

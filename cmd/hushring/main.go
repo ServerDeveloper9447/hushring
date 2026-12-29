@@ -242,7 +242,7 @@ func main() {
 
 	// called by the installer. (or the user if the user doesn't believe in installers)
 	// only called once btw
-	// optional btw. the gui still works without it.
+	// optional btw. the tui still works without it.
 	regTuiCmd := &cobra.Command{
 		Use:          "register",
 		Short:        "Registers the hush:// protocol for the TUI (Only run this manually if you know what you're doing)",

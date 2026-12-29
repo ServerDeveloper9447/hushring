@@ -68,7 +68,7 @@ func runner(cmd string, args ...string) error {
 
 func Register(path string) error {
 	if path == "" {
-		return errors.New("gui path cannot be empty")
+		return errors.New("tui path cannot be empty")
 	}
 	// absp is absolute path. fight me on it.
 	absp, err := filepath.Abs(path)

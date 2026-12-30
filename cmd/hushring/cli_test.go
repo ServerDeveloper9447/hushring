@@ -67,17 +67,20 @@ func TestCLIEndToEnd(t *testing.T) {
 		t.Fatalf("mkdir cfg: %v", err)
 	}
 
+	cfgPath := filepath.Join(cfgHome, "hushring", "config.json")
 	cfgBytes, err := json.Marshal(map[string]any{
 		"unlock_mode":    "env",
 		"master_key_env": "HUSHRING_MASTER_KEY",
 		"default_env":    "dev",
 		"fail_closed":    true,
 		"vault_dir":      vaultDir,
+		"last_project":   "demo",
+		"last_env":       "dev",
 	})
 	if err != nil {
 		t.Fatalf("marshal cfg: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(cfgHome, "hushring", "config.json"), cfgBytes, 0o600); err != nil {
+	if err := os.WriteFile(cfgPath, cfgBytes, 0o600); err != nil {
 		t.Fatalf("write config.json: %v", err)
 	}
 
@@ -350,6 +353,21 @@ func TestCLIEndToEnd(t *testing.T) {
 	if !strings.Contains(out, "Deleted env dev") {
 		t.Fatalf("unexpected delete-env output:\n%s", out)
 	}
+	readCfg := func() config.Config {
+		t.Helper()
+		b, err := os.ReadFile(cfgPath)
+		if err != nil {
+			t.Fatalf("read config.json: %v", err)
+		}
+		var c config.Config
+		if err := json.Unmarshal(b, &c); err != nil {
+			t.Fatalf("unmarshal config.json: %v", err)
+		}
+		return c
+	}
+	if c := readCfg(); c.LastProject != "demo" || c.LastEnv != "" {
+		t.Fatalf("after delete-env: got last=(%q, %q), want (\"demo\", \"\")", c.LastProject, c.LastEnv)
+	}
 	out, stderr, err = runCLI(t, bin, env, "", "list", "demo")
 	if err != nil {
 		t.Fatalf("list after delete-env: %v\nstderr: %s", err, stderr)
@@ -374,6 +392,9 @@ func TestCLIEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(demoDB); !os.IsNotExist(err) {
 		t.Fatalf("expected demo.db to be removed, stat err=%v", err)
+	}
+	if c := readCfg(); c.LastProject != "" || c.LastEnv != "" {
+		t.Fatalf("after delete-project: got last=(%q, %q), want (\"\", \"\")", c.LastProject, c.LastEnv)
 	}
 	if _, _, err := runCLI(t, bin, env, "y\n", "delete-project", "demo"); err == nil {
 		t.Fatal("delete-project missing: expected error, got nil")

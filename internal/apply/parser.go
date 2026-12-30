@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"github.com/ServerDeveloper9447/hushring/internal/config"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/ServerDeveloper9447/hushring/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/envfile"
 )
 
 type HvCommand int
@@ -96,7 +98,11 @@ func parseLine(line string) (Directive, error) {
 	if len(val) == 0 {
 		return Directive{}, errors.New("empty secrets not allowed")
 	}
-	return Directive{Command: cmd, Key: key, Value: val}, nil
+	clean, err := envfile.CheckValue([]byte(val))
+	if err != nil {
+		return Directive{}, err
+	}
+	return Directive{Command: cmd, Key: key, Value: string(clean)}, nil
 }
 
 func cutQuoted(s string) (val, rest string, err error) {

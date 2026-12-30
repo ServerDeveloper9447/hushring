@@ -4,6 +4,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
 	"github.com/ServerDeveloper9447/hushring/internal/apply"
 	"github.com/ServerDeveloper9447/hushring/internal/config"
 	"github.com/ServerDeveloper9447/hushring/internal/crypto"
@@ -11,10 +16,6 @@ import (
 	"github.com/ServerDeveloper9447/hushring/internal/protocol"
 	"github.com/ServerDeveloper9447/hushring/internal/unlock"
 	"github.com/ServerDeveloper9447/hushring/internal/vault"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/charmbracelet/bubbles/filepicker"
 	"github.com/charmbracelet/bubbles/key"
@@ -652,6 +653,11 @@ func (m *model) submitForm() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		var err error
+		sec, err = envfile.CheckValue(sec)
+		if err != nil {
+			m.keepFormErr(err.Error())
+			return m, nil
+		}
 		if kind == formAddKey {
 			err = m.v.Add(m.dek, env, keyName, sec)
 		} else {
@@ -672,6 +678,11 @@ func (m *model) submitForm() (tea.Model, tea.Cmd) {
 		defer crypto.Zero(sec)
 		if len(sec) == 0 {
 			m.keepFormErr("Empty secret not allowed")
+			return m, nil
+		}
+		sec, err := envfile.CheckValue(sec)
+		if err != nil {
+			m.keepFormErr(err.Error())
 			return m, nil
 		}
 		if err := m.v.Update(m.dek, env, data, sec); err != nil {

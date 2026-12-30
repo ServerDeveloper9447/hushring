@@ -157,3 +157,15 @@ func TestParseReaderErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckValue(t *testing.T) {
+	if got, err := CheckValue([]byte("plain")); err != nil || string(got) != "plain" {
+		t.Fatalf("plain: got %q (%v), want %q", got, err, "plain")
+	}
+	if got, err := CheckValue([]byte(`\hush://example/literal`)); err != nil || string(got) != "hush://example/literal" {
+		t.Fatalf("escaped: got %q (%v), want %q", got, err, "hush://example/literal")
+	}
+	if _, err := CheckValue([]byte("hush://proj/prod/KEY")); !errors.Is(err, ErrCircularRef) {
+		t.Fatalf("unescaped ref: got %v, want ErrCircularRef", err)
+	}
+}

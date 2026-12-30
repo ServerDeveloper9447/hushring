@@ -6,14 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/ServerDeveloper9447/hushring/internal/apply"
-	"github.com/ServerDeveloper9447/hushring/internal/config"
-	"github.com/ServerDeveloper9447/hushring/internal/crypto"
-	"github.com/ServerDeveloper9447/hushring/internal/envfile"
-	"github.com/ServerDeveloper9447/hushring/internal/protocol"
-	"github.com/ServerDeveloper9447/hushring/internal/tui"
-	"github.com/ServerDeveloper9447/hushring/internal/unlock"
-	"github.com/ServerDeveloper9447/hushring/internal/vault"
 	"io"
 	"os"
 	"os/exec"
@@ -22,6 +14,15 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
+
+	"github.com/ServerDeveloper9447/hushring/internal/apply"
+	"github.com/ServerDeveloper9447/hushring/internal/config"
+	"github.com/ServerDeveloper9447/hushring/internal/crypto"
+	"github.com/ServerDeveloper9447/hushring/internal/envfile"
+	"github.com/ServerDeveloper9447/hushring/internal/protocol"
+	"github.com/ServerDeveloper9447/hushring/internal/tui"
+	"github.com/ServerDeveloper9447/hushring/internal/unlock"
+	"github.com/ServerDeveloper9447/hushring/internal/vault"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
@@ -195,7 +196,7 @@ func main() {
 				}
 			}
 			if err != nil && pause && term.IsTerminal(int(os.Stdin.Fd())) {
-				fmt.Fprintf(os.Stderr, "Error: %v\nPress enter to close...", err)
+				fmt.Fprintf(os.Stderr, "Error: %v\nPress enter to close...\n", err)
 				_, _ = bufio.NewReader(os.Stdin).ReadBytes('\n')
 			}
 			return err
@@ -459,6 +460,10 @@ func main() {
 				if len(secret) == 0 {
 					return vault.ErrEmptySecret
 				}
+				secret, err = envfile.CheckValue(secret)
+				if err != nil {
+					return err
+				}
 				v, dek, err := vault.Unlock(cfg, args[0])
 				if err != nil {
 					return err
@@ -680,6 +685,13 @@ func main() {
 				if err := os.Remove(v); err != nil {
 					return fmt.Errorf("cannot remove project %s: %w", args[0], err)
 				}
+				if strings.EqualFold(cfg.LastProject, args[0]) {
+					cfg.LastProject = ""
+					cfg.LastEnv = ""
+					if err := config.Save(cfg); err != nil {
+						fmt.Fprintf(os.Stderr, "warning: could not save config: %v\n", err)
+					}
+				}
 				boldRedf("Project %s removed\n", args[0])
 			}
 			return nil
@@ -718,6 +730,12 @@ func main() {
 				k, err := v.DeleteEnv(args[1])
 				if err != nil {
 					return fmt.Errorf("couldn't delete env: %w", err)
+				}
+				if strings.EqualFold(cfg.LastProject, args[0]) && cfg.LastEnv == args[1] {
+					cfg.LastEnv = ""
+					if err := config.Save(cfg); err != nil {
+						fmt.Fprintf(os.Stderr, "warning: could not save config: %v\n", err)
+					}
 				}
 				boldRedf("Deleted env %s (%d keys) from %s\n", args[1], k, args[0])
 			}

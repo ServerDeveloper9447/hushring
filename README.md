@@ -5,8 +5,6 @@
 
 HushRing is a local-first secret manager written in Go, which writes the encrypted secrets into per-project SQLite vaults and loads secrets into the process memory via `hush://` protocol references in `.env` files.
 
-> **Status:** v1.0.0 is ready for use. The `hushring` CLI/TUI, all `internal/` packages, the GitHub release workflow, and the Linux/Windows installers are implemented. While the code is tested, bugs are still expected. Please open a Issue for bugs, unexpected behaviour or anything you think may benefit this. Open a PR if you already have the solution and mention in the issue.
-
 ## Features
 
 - **No daemon and no root/admin:** all CLI and TUI commands run from a single oneshot binary.
@@ -18,6 +16,10 @@ HushRing is a local-first secret manager written in Go, which writes the encrypt
 - **Statically linked binaries:** consists of a CLI cum TUI called `cmd/hushring`
 - **Plain `.env` loader too:** if a `.env` file has no `hush://` references, `hushring run` skips vault unlocking and the OS keyring completely and works as a regular `.env` injector with no setup or keys needed.
 - **Browser URL support:** open any `hush://` URL in browser and it opens the TUI for that project and env.
+- **Works with anything:** any language, app, or tool that can read environment variable works.
+
+## Disclaimer
+HushRing only protects secrets from being leaked by user error (plaintext .env files, git commits, or shell history) by using the OS keyring (default). It cannot protect secrets from being read by malicious software running with the same permissions as the user.
 
 ## Installation
 ### Windows:
@@ -35,32 +37,39 @@ Two ways to install
 ### Linux
 - Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash -s -- --uninstall`
 
-## CLI Usage
+## Usage
 
+HushRing can be used either by direct commands or via the TUI.
+
+### TUI Demo
+
+![TUI Demo](assets/hushring.gif)
+
+### CLI Commands
 ```sh
-# Create a project vault and print its one-time recovery key
-hushring init hushring
-
-# Manage secrets (values come from masked prompt or --stdin, never CLI flags)
+# Secret Management Commands (values come from masked prompt or --stdin, never CLI flags)
 hushring add hushring prod DB_URL
-hushring update hushring prod DB_URL
-hushring set hushring prod FEATURE_FLAG
 hushring delete hushring prod OLD_TOKEN
-hushring list hushring prod
+hushring set hushring prod FEATURE_FLAG
+hushring update hushring prod DB_URL
 
-# Import plaintext .env (refuses files containing unescaped hush:// references)
-hushring import-env hushring dev .env
+# Project Management Commands
+hushring delete-env hushring dev                      # delete all keys in an environment
+hushring delete-project hushring                      # delete a project's vault
+hushring export hushring [export_dir]                 # export encrypted backup (.bak); pass --force to overwrite
+hushring import hushring.bak                          # restore backup with its recovery key; pass --force to overwrite existing keys
+hushring init hushring                                # create a project vault and print its one-time recovery key
 
-# Export an encrypted project backup (.bak) and restore it with its recovery key (pass --force to overwrite existing backup file while exporting or overwrite existing keys from backup file while importing)
-hushring export hushring [export_dir]
-hushring import hushring.bak
+# Workflow Commands
+hushring apply hushring dev changes.hrapply           # apply batch directives atomically ("-" for stdin, --delete to remove file after)
+hushring import-env hushring dev .env                 # import plaintext .env (refuses unescaped hush:// refs)
+hushring run --env .env --target prod -- python app.py # inject secrets in memory and run (--target only needed for @env)
 
-# Apply batch directives atomically (or pass "-" to read from stdin, pass --delete to delete the .hrapply file after successful application)
-hushring apply hushring dev changes.hrapply
-
-# Inject secrets in memory and run your app (--target only needed if any env includes the dynamic "@env" url)
-hushring run --env .env --target prod -- python app.py
+# Additional Commands
+hushring list [project] [env]                         # list projects, keys in a project, or keys in an env
 ```
+
+Run `hushring --help` or `hushring <command> --help` for full usage and flags (including `completion` and `-v`/`--version`).
 
 In `.env`, reference secrets with `hush://<project>/<env>/<key>` (escape literal values with `\hush://`):
 
@@ -70,7 +79,7 @@ DB_URL=hush://hushring/prod/DB_URL?sslmode=require # hushring will strip the fra
 
 # Correct
 DB_URL=hush://hushring/prod/DB_URL
-API_KEY=hush://hushring/@env/API_KEY # dynamic env resolve from terminal
+API_KEY=hush://hushring/@env/API_KEY # dynamic env resolve from terminal via --target flag
 DOC_LINK=\hush://example/not-a-secret
 ```
 

@@ -18,7 +18,7 @@ func TestParseReader(t *testing.T) {
 		`sEt "FLAG" "true"   `,
 		`ADD "app.db-host_1" "p@ss#word $HOME 'single' a=b"`,
 		`ADD "123_NUMERIC_START" "line1\nline2\tstill-literal"`,
-		`ADD "HUSH_LOOKALIKE" "hush://not/parsed/here"`,
+		`ADD "HUSH_LOOKALIKE" "\hush://not/parsed/here"`,
 		`ADD "UNICODE_VAL" "café-🚀-秘密"`,
 		`ADD "SPACES_VAL" "  keep spaces  "`,
 		`DELETE "OLD_1"`,
@@ -71,6 +71,7 @@ func TestParseReaderLineNumbersAndErrors(t *testing.T) {
 		{"empty key", `ADD "" "v"`, "line 1: invalid key"},
 		{"missing value on add", `ADD "K"`, "line 1: value: expected quoted string"},
 		{"empty value", `ADD "K" ""`, "line 1: empty secrets not allowed"},
+		{"circular ref", `ADD "K" "hush://proj/env/KEY"`, "line 1: circular reference not allowed"},
 		{"trailing garbage", `SET "K" "V" extra`, "line 1: unexpected trailing text"},
 	}
 	for _, tc := range cases {

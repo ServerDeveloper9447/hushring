@@ -21,22 +21,6 @@ HushRing is a local-first secret manager written in Go, which writes the encrypt
 ## Disclaimer
 HushRing only protects secrets from being leaked by user error (plaintext .env files, git commits, or shell history) by using the OS keyring (default). It cannot protect secrets from being read by malicious software running with the same permissions as the user.
 
-## Installation
-### Windows:
-Two ways to install
-- Download and run the setup exe from releases
-- Run this `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash` in Git Bash
-
-### Linux
-- Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash`
-
-## Uninstallation
-### Windows:
-- Open Settings -> Apps -> Installed apps (or press `WIN + R` and type `ms-settings:appsfeatures` and hit enter) and Uninstall hushring from there
-
-### Linux
-- Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash -s -- --uninstall`
-
 ## Usage
 
 HushRing can be used either by direct commands or via the TUI.
@@ -93,6 +77,22 @@ DELETE "OLD_TOKEN"
 ```
 
 `DELETE` ignores anything after the key name.
+
+## Installation
+### Windows:
+Two ways to install
+- Download and run the setup exe from releases
+- Run this `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash` in Git Bash
+
+### Linux
+- Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash`
+
+## Uninstallation
+### Windows:
+- Open Settings -> Apps -> Installed apps (or press `WIN + R` and type `ms-settings:appsfeatures` and hit enter) and Uninstall hushring from there
+
+### Linux
+- Run `curl -fsSL https://github.com/ServerDeveloper9447/hushring/releases/latest/download/install.sh | bash -s -- --uninstall`
 
 ## Storage Paths
 
